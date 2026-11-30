@@ -5,7 +5,10 @@ import UIKit
 /// also accepts images — SwiftUI's TextField only takes text.
 struct ComposerTextView: UIViewRepresentable {
     @Binding var text: String
-    @Binding var focused: Bool
+    /// Bumped by a tap anywhere on the composer box: each new value asks for
+    /// the keyboard once. A counter rather than a Bool, so a repeat tap is
+    /// never lost to a flag that already reads "focused".
+    var focusRequest: Int
     var placeholder: String
     var onPasteImages: ([UIImage]) -> Void
 
@@ -42,10 +45,14 @@ struct ComposerTextView: UIViewRepresentable {
             v.placeholderLabel.isHidden = !text.isEmpty
         }
         v.placeholderLabel.text = placeholder
-        if focused, !v.isFirstResponder, v.window != nil {
-            DispatchQueue.main.async { v.becomeFirstResponder() }
-        } else if !focused, v.isFirstResponder {
-            DispatchQueue.main.async { v.resignFirstResponder() }
+        // Never resign from here: a stale "not focused" read during the
+        // keyboard's own layout pass used to drop the keyboard right after a
+        // tap raised it. Taps elsewhere and scrolling put it away instead.
+        if focusRequest != context.coordinator.focusRequest {
+            context.coordinator.focusRequest = focusRequest
+            if !v.isFirstResponder {
+                DispatchQueue.main.async { if v.window != nil { v.becomeFirstResponder() } }
+            }
         }
     }
 
@@ -64,19 +71,17 @@ struct ComposerTextView: UIViewRepresentable {
 
     final class Coordinator: NSObject, UITextViewDelegate {
         var parent: ComposerTextView
-        init(_ parent: ComposerTextView) { self.parent = parent }
+        /// The last request acted on; starts at the first value so opening
+        /// a screen doesn't raise the keyboard by itself.
+        var focusRequest: Int
+        init(_ parent: ComposerTextView) {
+            self.parent = parent
+            focusRequest = parent.focusRequest
+        }
 
         func textViewDidChange(_ v: UITextView) {
             parent.text = v.text
             (v as? PasteTextView)?.placeholderLabel.isHidden = !v.text.isEmpty
-        }
-
-        func textViewDidBeginEditing(_ v: UITextView) {
-            if !parent.focused { parent.focused = true }
-        }
-
-        func textViewDidEndEditing(_ v: UITextView) {
-            if parent.focused { parent.focused = false }
         }
     }
 }

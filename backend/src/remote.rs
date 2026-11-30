@@ -1404,6 +1404,17 @@ pub(crate) async fn rpc(web: &WebState, method: &str, params: Value) -> Result<V
             if let Some(archived) = params.get("archived").and_then(Value::as_bool) {
                 commands::archive_conversation(app.state(), id.clone(), archived).await?;
             }
+            // Read on the phone: clear the dot here too. The desktop keeps its
+            // dots in memory, so tell it directly.
+            if let Some(unread) = params.get("unread").and_then(Value::as_bool) {
+                commands::set_conversation_unread(app.state(), id.clone(), unread).await?;
+                if !unread {
+                    let _ = app.emit(
+                        "app-event",
+                        crate::app_event::AppEvent::ConversationRead { id: id.clone() },
+                    );
+                }
+            }
             let row = commands::get_conversation(app.state(), id).await?;
             announce_conversation(app, &row);
             Ok(json!(row))

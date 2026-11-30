@@ -32,6 +32,9 @@ pub enum AppEvent {
     /// auto-delete sweep over archived chats). The frontend drops it from
     /// every list it holds.
     ConversationDeleted { id: String },
+    /// A chat was read elsewhere (on the phone). The frontend clears its
+    /// in-memory unread dot.
+    ConversationRead { id: String },
     /// An automation's state advanced (scheduled next-run computed, enabled
     /// toggled, run recorded). The frontend merges `automation` into its list.
     AutomationUpdated {

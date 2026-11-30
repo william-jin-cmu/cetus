@@ -323,7 +323,8 @@ export const AppSidebar = memo(function AppSidebar({
         // The sidebar sits one notch under the UI text (13px at the default
         // size) so it doesn't outweigh the chat body: everything in here that
         // reads text-sm resolves to text-md instead, still following the
-        // "Interface font size" setting. Portaled menus keep 14px.
+        // "Interface font size" setting. Portaled menus can't inherit this, so
+        // sidebar menus opt in with DropdownMenuContent size="sm".
         "[--text-sm:var(--text-md)] [--text-sm--line-height:var(--text-md--line-height)]",
         // The row archive action is a shared primitive that ships a 20px box +
         // 16px glyph; trim it a notch so the hover cluster stays lighter than

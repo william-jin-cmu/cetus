@@ -71,6 +71,7 @@ export function ModeSelect({ mode, onChange }: Props) {
       </DropdownMenuTrigger>
       <DropdownMenuContent
         align="start"
+        size="sm"
         className="rounded-lg"
         onCloseAutoFocus={(e) => {
           if (openedByPointer.current) e.preventDefault();

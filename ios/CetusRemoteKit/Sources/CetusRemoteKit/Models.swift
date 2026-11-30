@@ -39,6 +39,25 @@ public struct Conversation: Identifiable, Hashable, Sendable {
 
     public var displayTitle: String { title.isEmpty ? "Untitled" : title }
 
+    /// A `conversations.update` patch applied locally, for showing it before
+    /// the Mac confirms.
+    public mutating func apply(_ patch: [String: JSON]) {
+        if let v = patch["title"]?.string { title = v }
+        if let v = patch["archived"]?.bool { archived = v }
+        if let v = patch["unread"]?.bool { unread = v }
+        if let v = patch["backend"]?.string, v != backend {
+            backend = v
+            model = ""
+            effort = ""
+        }
+        if let m = patch["model"] {
+            model = m["model"].string ?? model
+            effort = m["reasoning"].string ?? effort
+        }
+        if let v = patch["cliModel"]?.string { model = v }
+        if let v = patch["cliEffort"]?.string { effort = v }
+    }
+
     /// Last path component of the workspace, "Chat" for the default one.
     public var workspaceName: String {
         let last = (workspaceDir as NSString).lastPathComponent

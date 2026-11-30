@@ -401,7 +401,8 @@ export function WorkspaceGroupView({
             <DropdownMenuContent
               side="right"
               align="start"
-              className="w-52"
+              size="sm"
+              className="w-44"
               onCloseAutoFocus={folderAvatarMenuCloseAutoFocus}
             >
               <WorkspaceMenuItems
@@ -604,7 +605,8 @@ export function WorkspaceFilterMenu(
       <DropdownMenuContent
               side="right"
               align="start"
-              className="w-52"
+              size="sm"
+              className="w-44"
               onCloseAutoFocus={folderAvatarMenuCloseAutoFocus}
             >
         <WorkspaceMenuItems {...props} />

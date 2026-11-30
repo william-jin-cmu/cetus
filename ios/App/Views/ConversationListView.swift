@@ -34,12 +34,8 @@ struct ConversationListView: View {
                     ForEach(store.groups) { group in
                         groupView(group)
                     }
-                    if store.groups.isEmpty && store.hasLoadedList {
-                        Text("No chats yet")
-                            .foregroundStyle(Theme.muted)
-                            .frame(maxWidth: .infinity)
-                            .padding(.vertical, 40)
-                            .plainRow()
+                    if store.groups.isEmpty {
+                        listPlaceholder(empty: "No chats yet").plainRow()
                     }
                 }
                 Color.clear.frame(height: 24).plainRow()
@@ -201,13 +197,31 @@ struct ConversationListView: View {
         ForEach(store.conversations.filter(\.archived)) { c in
             chatRow(c, subtitle: store.folderName(c.workspaceDir))
         }
-        if !store.conversations.contains(where: \.archived) && store.hasLoadedList {
-            Text("No archived chats")
-                .foregroundStyle(Theme.muted)
-                .frame(maxWidth: .infinity)
-                .padding(.vertical, 40)
-                .plainRow()
+        if !store.conversations.contains(where: \.archived) {
+            listPlaceholder(empty: "No archived chats").plainRow()
         }
+    }
+
+    /// An empty list says whether it is still loading, waiting for the Mac,
+    /// or really empty.
+    @ViewBuilder
+    private func listPlaceholder(empty: String) -> some View {
+        Group {
+            if store.hasLoadedList {
+                Text(empty)
+            } else if store.state == .connected || store.state == .connecting {
+                HStack(spacing: 8) {
+                    ProgressView().controlSize(.small)
+                    Text(store.state == .connecting ? "Connecting to your Mac…" : "Loading chats…")
+                }
+            } else {
+                Label("Chats will appear when your Mac connects.", systemImage: "wifi.slash")
+            }
+        }
+        .font(.subheadline)
+        .foregroundStyle(Theme.muted)
+        .frame(maxWidth: .infinity)
+        .padding(.vertical, 40)
     }
 
     private func chatRow(_ c: Conversation, subtitle: String? = nil) -> some View {
@@ -218,6 +232,7 @@ struct ConversationListView: View {
             ChatRow(conversation: c, running: store.running.contains(c.id), subtitle: subtitle)
         }
         .buttonStyle(RowButtonStyle())
+        .accessibilityValue(c.unread ? "Unread" : "")
         .contextMenu { archiveButton(c) }
         .swipeActions(edge: .trailing, allowsFullSwipe: true) {
             archiveButton(c).tint(c.archived ? Theme.success : .indigo)

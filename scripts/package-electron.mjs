@@ -87,6 +87,26 @@ for (const f of ["icon.png"]) {
   fs.copyFileSync(path.join(backendDir, "icons", f), path.join(icons, f));
 }
 
+// macOS 26+ draws a legacy .icns on a grey plate. Compile the layered Icon
+// Composer source into Assets.car so the system renders the real icon; the
+// .icns stays as the fallback for older systems.
+const glassIcon = "CetusGlass";
+const iconAssets = [];
+if (!windows) {
+  const compiled = path.join(stage, "icon-assets");
+  fs.mkdirSync(compiled);
+  run("xcrun", [
+    "actool",
+    path.join(root, "ios", "App", `${glassIcon}.icon`),
+    "--compile", compiled,
+    "--app-icon", glassIcon,
+    "--platform", "macosx",
+    "--minimum-deployment-target", "13.0",
+    "--output-partial-info-plist", path.join(compiled, "partial.plist"),
+  ]);
+  iconAssets.push(path.join(compiled, "Assets.car"));
+}
+
 // Notification sounds sit at the top of Resources: macOS resolves a
 // notification's sound by file name there, not in a subfolder.
 const soundsDir = path.join(backendDir, "sounds");
@@ -119,11 +139,13 @@ const [appPath] = await packager({
     bin,
     icons,
     ...sounds,
+    ...iconAssets,
     path.join(root, "out"),
     ...(windows ? [] : [piDir]),
   ],
   extendInfo: {
     LSMinimumSystemVersion: "13.0",
+    ...(windows ? {} : { CFBundleIconName: glassIcon }),
     NSMicrophoneUsageDescription:
       "Cetus uses your microphone to transcribe speech to text for voice input.",
     NSSpeechRecognitionUsageDescription:

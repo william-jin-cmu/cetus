@@ -605,16 +605,38 @@ final class RemoteStore {
         return c
     }
 
+    /// Optimistic: the row changes on screen before the Mac answers (a
+    /// swiped chat leaves the list at once), and goes back if it refuses.
     func update(_ id: String, _ patch: [String: JSON]) async throws {
+        let before = conversations.first { $0.id == id }
+        if var c = before {
+            c.apply(patch)
+            replace(c)
+        }
         var params = patch
         params["id"] = .string(id)
-        let r = try await request("conversations.update", .object(params))
-        // Show the change at once; the list refresh below reorders if needed.
-        if let c = Conversation(r) {
-            if let i = conversations.firstIndex(where: { $0.id == c.id }) { conversations[i] = c }
-            activeChat?.conversationChanged(c)
+        do {
+            let r = try await request("conversations.update", .object(params))
+            if let c = Conversation(r) { replace(c) }
+        } catch {
+            if let before { replace(before) }
+            throw error
         }
         await refreshList()
+    }
+
+    /// Reading a chat on the phone clears its unread dot here at once and
+    /// on the Mac (an older Mac ignores the field; its own view clears it).
+    func markRead(_ id: String) {
+        guard var c = conversations.first(where: { $0.id == id }), c.unread else { return }
+        c.unread = false
+        replace(c)
+        Task { _ = try? await request("conversations.update", ["id": .string(id), "unread": .bool(false)]) }
+    }
+
+    private func replace(_ c: Conversation) {
+        if let i = conversations.firstIndex(where: { $0.id == c.id }) { conversations[i] = c }
+        activeChat?.conversationChanged(c)
     }
 
     private func handle(_ envelope: JSON) {
@@ -627,6 +649,7 @@ final class RemoteStore {
                     conversations.insert(c, at: 0)
                 }
                 activeChat?.conversationChanged(c)
+                if activeChat?.conversationId == c.id { markRead(c.id) }
             }
         case "draft_updated":
             receiveDraft(envelope)
@@ -652,6 +675,13 @@ final class RemoteStore {
             if ended { running.remove(id) }
             if activeChat?.conversationId == id { activeChat?.apply(e, seq: envelope["seq"].int) }
             if ended { drainQueue(id) }
+            // A reply that lands while this chat is on screen is read already.
+            if ended, activeChat?.conversationId == id {
+                Task { @MainActor in
+                    await refreshList()
+                    markRead(id)
+                }
+            }
         default:
             break
         }

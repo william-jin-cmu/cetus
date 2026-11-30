@@ -17,7 +17,7 @@ struct ComposerBar<Chip: View>: View {
 
     @State private var picked: [PhotosPickerItem] = []
     @State private var sends = 0
-    @State private var focused = false
+    @State private var focusRequest = 0
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     private var canSend: Bool {
@@ -57,7 +57,7 @@ struct ComposerBar<Chip: View>: View {
                     .padding(.horizontal, 2)
                 }
             }
-            ComposerTextView(text: $text, focused: $focused, placeholder: placeholder) { pasted in
+            ComposerTextView(text: $text, focusRequest: focusRequest, placeholder: placeholder) { pasted in
                 images += pasted.prefix(max(0, 4 - images.count)).compactMap(OutgoingImage.init)
             }
             .padding(.horizontal, 6)
@@ -127,7 +127,7 @@ struct ComposerBar<Chip: View>: View {
         .padding(.bottom, 10)
         .composerSurface()
         .contentShape(Rectangle())
-        .onTapGesture { focused = true }
+        .onTapGesture { focusRequest += 1 }
         // Swipe the box down to put the keyboard away.
         .swipeDownDismissesKeyboard()
         .sensoryFeedback(.impact(weight: .light), trigger: sends)
@@ -312,7 +312,10 @@ private extension View {
     func composerSurface() -> some View {
         let shape = RoundedRectangle(cornerRadius: 28, style: .continuous)
         if #available(iOS 26, *) {
-            glassEffect(.regular.interactive(), in: shape)
+            // Not `.interactive()`: that glass reacts to every touch with its
+            // own press effect and swallowed taps meant for the text view, so
+            // the box flashed and the keyboard often stayed down.
+            glassEffect(.regular, in: shape)
         } else {
             background(Theme.surface, in: shape)
                 .overlay(shape.strokeBorder(Theme.borderAccent, lineWidth: 1))

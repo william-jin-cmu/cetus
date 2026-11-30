@@ -1012,6 +1012,8 @@ export type AppEvent =
   // A conversation was permanently deleted out-of-band (auto-delete sweep over
   // archived chats). Drop it from every list.
   | { type: "conversation_deleted"; id: string }
+  // A chat was read on the phone: clear its unread dot.
+  | { type: "conversation_read"; id: string }
   // An automation's state advanced (next-run computed, toggled, run recorded).
   | { type: "automation_updated"; automation: Automation }
   // An automation was deleted out-of-band (e.g. via the control socket).

@@ -349,6 +349,11 @@ export function useAppEvents({
             );
             break;
           }
+          case "conversation_read":
+            // Read on the phone. The row is already cleared; this re-write
+            // is a no-op that keeps markUnread the one place dots change.
+            markUnread(evt.id, false);
+            break;
           case "conversation_deleted":
             // Auto-delete sweep purged an archived chat. It's normally already
             // out of the active list; filter defensively anyway.

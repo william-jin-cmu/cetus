@@ -108,7 +108,9 @@ final class MobileFlows: XCTestCase {
             app.buttons["Send"].tap()
             let queued = app.staticTexts["Queued next question"]
             XCTAssertTrue(queued.waitForExistence(timeout: 2))
-            XCTAssertLessThan(queued.frame.minY, top + 65)
+            // Pinned just over the composer, the sent question still on top.
+            XCTAssertLessThanOrEqual(queued.frame.maxY, composer.frame.minY)
+            XCTAssertLessThan(bubble.frame.minY, top + 65)
             XCTAssertTrue(app.buttons["Steer"].isHittable)
         }
         app.navigationBars.buttons.element(boundBy: 0).tap()
@@ -134,6 +136,37 @@ final class MobileFlows: XCTestCase {
         let thread = app.buttons.containing(NSPredicate(format: "label CONTAINS %@", "Sample thread")).firstMatch
         XCTAssertTrue(thread.waitForExistence(timeout: 5))
         return thread
+    }
+
+    /// A Mac that takes 3 s to answer `conversations.update`.
+    private func launchWithSlowMac(unread: Bool) throws -> XCUIElement {
+        app.terminate()
+        let fixture = FileManager.default.temporaryDirectory.appendingPathComponent("slow-mac.json")
+        let unreadAt = unread ? #","unreadAt":1"# : ""
+        let sidebar = #"{"host":{"macName":"Test Mac"},"sidebar":{"defaultWorkspace":"/work"},"conversations":[{"id":"sample","title":"Sample thread","workspaceDir":"/work"\#(unreadAt)}],"replies":{"conversations.update":{"delayMs":3000,"result":{"id":"sample","title":"Sample thread","workspaceDir":"/work","archivedAt":1}}}}"#
+        try sidebar.write(to: fixture, atomically: true, encoding: .utf8)
+        app.launchArguments = ["-demoList", fixture.path]
+        app.launch()
+        let thread = app.buttons.containing(NSPredicate(format: "label CONTAINS %@", "Sample thread")).firstMatch
+        XCTAssertTrue(thread.waitForExistence(timeout: 5))
+        return thread
+    }
+
+    func testArchiveLeavesListBeforeMacAnswers() throws {
+        let thread = try launchWithSlowMac(unread: false)
+        thread.swipeLeft()
+        app.buttons["Archive"].tap()
+        XCTAssertTrue(thread.waitForNonExistence(timeout: 1))
+    }
+
+    func testOpeningChatMarksItRead() throws {
+        let thread = try launchWithSlowMac(unread: true)
+        XCTAssertEqual(thread.value as? String, "Unread")
+        thread.tap()
+        XCTAssertTrue(app.textViews.firstMatch.waitForExistence(timeout: 5))
+        app.navigationBars.buttons.element(boundBy: 0).tap()
+        XCTAssertTrue(thread.waitForExistence(timeout: 3))
+        XCTAssertNotEqual(thread.value as? String, "Unread")
     }
 
     func testSwipeToArchiveFromList() throws {
@@ -201,6 +234,41 @@ final class MobileFlows: XCTestCase {
         copy.tap()
         // Reading UIPasteboard here would raise the paste prompt; the menu closing is enough.
         XCTAssertTrue(copy.waitForNonExistence(timeout: 3))
+    }
+
+    func testJumpToLatest() throws {
+        app.terminate()
+        // A history several screens tall, ending in a short reply.
+        var messages: [[String: Any]] = []
+        for i in 1...8 {
+            messages.append(["role": "user", "content": "Question \(i)"])
+            messages.append(["role": "assistant", "content": [["type": "text", "text": "Answer \(i). " + String(repeating: "A few lines of reply text to fill the screen. ", count: 6)]]])
+        }
+        messages.append(["role": "assistant", "content": [["type": "text", "text": "Latest reply"]]])
+        let chat: [String: Any] = ["id": "long", "title": "Long thread", "workspaceDir": "/work"]
+        let fixture: [String: Any] = [
+            "host": ["macName": "Test Mac"], "sidebar": ["defaultWorkspace": "/work"], "conversations": [chat],
+            "replies": ["conversations.get": ["result": ["conversation": chat, "messages": messages]]],
+        ]
+        let file = FileManager.default.temporaryDirectory.appendingPathComponent("long-thread.json")
+        try JSONSerialization.data(withJSONObject: fixture).write(to: file)
+        app.launchArguments = ["-demoList", file.path]
+        app.launch()
+        let row = app.buttons.containing(NSPredicate(format: "label CONTAINS %@", "Long thread")).firstMatch
+        if row.waitForExistence(timeout: 3) { row.tap() }
+        let last = app.staticTexts["Latest reply"]
+        XCTAssertTrue(last.waitForExistence(timeout: 8), "opens at the latest message")
+        sleep(1)
+        let jump = app.buttons["Jump to latest"]
+        XCTAssertFalse(jump.exists, "hidden at the bottom")
+        app.swipeDown()
+        XCTAssertTrue(jump.waitForExistence(timeout: 3), "shown after scrolling away")
+        let composer = app.textViews.firstMatch
+        XCTAssertLessThan(jump.frame.maxY, composer.frame.minY, "sits above the composer")
+        jump.tap()
+        XCTAssertTrue(jump.waitForNonExistence(timeout: 3), "hides once back at the bottom")
+        sleep(1)
+        XCTAssertTrue(last.isHittable, "lands on the latest message, clear of the composer")
     }
 
     func testDocumentPreviewFromTranscript() throws {

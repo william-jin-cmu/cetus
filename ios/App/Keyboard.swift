@@ -28,10 +28,45 @@ extension View {
     }
 }
 
+/// Whether the software keyboard is on screen, watched app-wide from launch.
+/// A per-view flag only hears the notifications sent after the view appears:
+/// a chat opened (or rebuilt) while the keyboard was already up thought it
+/// was down and sank the composer into the keyboard.
+@MainActor
+@Observable
+final class KeyboardState {
+    static let shared = KeyboardState()
+    private(set) var visible = false
+
+    private init() {
+        let center = NotificationCenter.default
+        center.addObserver(forName: UIResponder.keyboardWillChangeFrameNotification, object: nil, queue: .main) { note in
+            let frame = (note.userInfo?[UIResponder.keyboardFrameEndUserInfoKey] as? NSValue)?.cgRectValue
+            MainActor.assumeIsolated { KeyboardState.shared.update(frame: frame) }
+        }
+        center.addObserver(forName: UIResponder.keyboardWillHideNotification, object: nil, queue: .main) { _ in
+            MainActor.assumeIsolated { KeyboardState.shared.set(false) }
+        }
+    }
+
+    /// Up when the end frame reaches into the screen by more than a sliver
+    /// (a hardware keyboard's shortcut bar only).
+    private func update(frame: CGRect?) {
+        guard let frame else { return }
+        let screen = UIScreen.main.bounds
+        set(frame.minY < screen.maxY - 80 && frame.width > 0)
+    }
+
+    private func set(_ up: Bool) {
+        guard up != visible else { return }
+        withAnimation(.easeOut(duration: 0.25)) { visible = up }
+    }
+}
+
 /// Where the composer rests: low over the home indicator while the keyboard
-/// is down, a small gap above it while it's up.
+/// is down, a clear gap above it while it's up.
 private struct ComposerDock: ViewModifier {
-    @State private var keyboardUp = false
+    private var keyboard: KeyboardState { KeyboardState.shared }
 
     /// The home-indicator inset, 0 on a device with a Home button.
     private var homeInset: CGFloat {
@@ -50,15 +85,14 @@ private struct ComposerDock: ViewModifier {
         content
             .padding(.horizontal, 12)
             .padding(.top, 6)
-            // Into the home-indicator inset, keeping ~20 pt to the edge.
-            .padding(.bottom, keyboardUp ? 8 : homeInset > 0 ? min(0, 20 - homeInset) : 10)
+            // Into the home-indicator inset, keeping ~20 pt to the edge. The
+            // negative padding only while the keyboard is down: over the
+            // keyboard it would tuck the box under the keys.
+            .padding(.bottom, keyboard.visible ? 10 : homeInset > 0 ? min(0, 20 - homeInset) : 10)
             .background(dockBackground.ignoresSafeArea(edges: .bottom))
-            .onReceive(NotificationCenter.default.publisher(for: UIResponder.keyboardWillShowNotification)) { _ in
-                withAnimation(.easeOut(duration: 0.25)) { keyboardUp = true }
-            }
-            .onReceive(NotificationCenter.default.publisher(for: UIResponder.keyboardWillHideNotification)) { _ in
-                withAnimation(.easeOut(duration: 0.25)) { keyboardUp = false }
-            }
+            // The gaps around the box take the tap, so a near miss doesn't
+            // fall through to the transcript and put the keyboard away.
+            .contentShape(Rectangle())
     }
 }
 

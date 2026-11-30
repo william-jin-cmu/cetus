@@ -20,6 +20,7 @@ struct ChatView: View {
             let m = initialModel ?? ChatModel(conversationId: conversationId, store: store)
             model = m
             store.activeChat = m
+            store.markRead(conversationId)
             if initialModel != nil { return }
             await m.showCached()
             await m.load()
@@ -41,8 +42,39 @@ private struct ChatContent: View {
     @State private var expanded: Set<String> = []
     /// The bottom of the transcript is on screen.
     @State private var atBottom = true
+    @State private var jumps = 0
+    /// iOS 18+: the end is within `jumpSlack` of the visible bottom.
+    @State private var nearBottom = true
+    /// The reader dragged the transcript since opening it or jumping back.
+    @State private var userScrolled = false
+
+    /// Only after the reader scrolled away themselves: never while a chat
+    /// opens or its history settles in.
+    private var showJump: Bool {
+        guard model.loaded else { return false }
+        if #available(iOS 18, *) { return userScrolled && !nearBottom }
+        return !atBottom
+    }
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    /// How far the end of the transcript may sit below the visible area
+    /// before the jump button shows: a peek of scrolling isn't "away".
+    private static let jumpSlack: CGFloat = 120
     private static let latestTurnId = "latest-turn"
     private static let bottomId = "bottom"
+
+    /// From far up the lazy stack only has estimated row heights, so one
+    /// scroll lands short; correct once the real rows have laid out.
+    private func jumpToLatest(_ proxy: ScrollViewProxy) {
+        // The marker sits inside a row the lazy stack may not have built yet;
+        // its last direct child is always addressable.
+        withAnimation(.snappy) { proxy.scrollTo(Self.latestTurnId, anchor: .bottom) }
+        Task { @MainActor in
+            for delay in [350, 250] {
+                try? await Task.sleep(for: .milliseconds(delay))
+                withAnimation(.snappy) { proxy.scrollTo(Self.bottomId, anchor: .bottom) }
+            }
+        }
+    }
 
     /// After the new rows have laid out.
     private func scrollToBottomSoon(_ proxy: ScrollViewProxy) {
@@ -95,54 +127,30 @@ private struct ChatContent: View {
                                     onDismiss: { model.error = nil }
                                 )
                             }
-                            if (!model.loaded || model.stale) && model.error == nil && items.isEmpty && !model.running && store.state == .connected {
-                                TranscriptSkeleton()
-                            } else if (!model.loaded || model.stale) && items.isEmpty && model.error == nil && store.state != .connected {
-                                Text("Message history will appear when your Mac connects.")
-                                    .font(.subheadline)
-                                    .foregroundStyle(Theme.muted)
+                            if items.isEmpty, model.error == nil, !model.running, !model.sending {
+                                emptyTranscript(height: viewport.size.height)
                             }
-                            if model.queued.isEmpty { bottomMarker(height: viewport.size.height) }
+                            bottomMarker(height: viewport.size.height)
                         }
-                        .frame(maxWidth: .infinity, minHeight: start != nil && model.queued.isEmpty ? max(0, viewport.size.height - 24) : 0, alignment: .topLeading)
+                        .frame(maxWidth: .infinity, minHeight: start != nil ? max(0, viewport.size.height - 24) : 0, alignment: .topLeading)
                         .id(Self.latestTurnId)
-                        ForEach(model.queued) { item in
-                            VStack(spacing: 0) {
-                                QueuedMessageRow(item: item, onSteer: model.steer, onEdit: model.editQueued, onRemove: model.removeQueued)
-                                if item.id == model.queued.last?.id { bottomMarker(height: viewport.size.height) }
-                            }
-                            .frame(minHeight: item.id == model.queued.last?.id ? max(0, viewport.size.height - 24) : 0, alignment: .top)
-                            .id(item.id)
-                        }
                     }
+                    // At least a screen tall, from the top: a short chat reads
+                    // down from under the title instead of sitting on the
+                    // composer, and only sticks to the bottom once it fills
+                    // the screen.
+                    .frame(maxWidth: .infinity, minHeight: max(0, viewport.size.height - 24), alignment: .topLeading)
                     .padding(.horizontal, 16)
                     .padding(.vertical, 12)
                 }
                 .coordinateSpace(name: "transcriptViewport")
+                .trackJump(near: $nearBottom, scrolled: $userScrolled, slack: Self.jumpSlack)
                 .background(Theme.background)
                 .defaultScrollAnchor(model.sentTurn == 0 ? .bottom : .top)
-                .scrollDismissesKeyboard(.interactively)
+                .scrollDismissesKeyboard(.immediately)
                 .tapDismissesKeyboard()
-                .overlay(alignment: .bottom) {
-                    if !atBottom && model.loaded {
-                        Button {
-                            withAnimation(.snappy) { proxy.scrollTo(Self.bottomId, anchor: .bottom) }
-                        } label: {
-                            Image(systemName: "arrow.down")
-                                .font(.system(size: 14, weight: .semibold))
-                                .foregroundStyle(Theme.text)
-                                .frame(width: 36, height: 36)
-                                .floatingCircle()
-                        }
-                        .padding(.bottom, 10)
-                        .transition(.opacity.combined(with: .scale(scale: 0.8)))
-                    }
-                }
                 .onChange(of: model.sentTurn, initial: true) { _, turn in
                     if turn > 0 { proxy.scrollTo(Self.latestTurnId, anchor: .top) }
-                }
-                .onChange(of: model.queued.map(\.id)) { old, new in
-                    if let last = new.last, !old.contains(last) { proxy.scrollTo(last, anchor: .top) }
                 }
                 // Open at the latest message, whether the cached copy or the
                 // Mac's answer drew first, and stay there when the fresh copy
@@ -154,8 +162,44 @@ private struct ChatContent: View {
                     if was, !now, atBottom, model.sentTurn == 0 { scrollToBottomSoon(proxy) }
                 }
             }
+            // On the transcript's own frame, which ends at the dock's top
+            // edge: the button floats just above the composer, never under
+            // it, and stays inside its parent's bounds so taps land.
+            .overlay(alignment: .bottom) {
+                if showJump {
+                    Button {
+                        jumps += 1
+                        userScrolled = false
+                        jumpToLatest(proxy)
+                    } label: {
+                        Image(systemName: "arrow.down")
+                            .font(.system(size: 15, weight: .semibold))
+                            .foregroundStyle(Theme.text)
+                            .frame(width: 40, height: 40)
+                            .floatingCircle()
+                            .contentShape(Circle())
+                    }
+                    .buttonStyle(PressScaleStyle())
+                    .accessibilityLabel("Jump to latest")
+                    .padding(.bottom, 12)
+                    .transition(.opacity.combined(with: .scale(scale: 0.6)))
+                }
+            }
+            .animation(reduceMotion ? nil : Theme.spring, value: showJump)
+            .sensoryFeedback(.impact(weight: .light), trigger: jumps)
             .safeAreaInset(edge: .bottom, spacing: 0) {
                 VStack(spacing: 8) {
+                    // Pinned over the composer, not in the transcript: the
+                    // follow-ups are part of what's about to be sent.
+                    if !model.queued.isEmpty {
+                        QueuedMessagesView(
+                            items: model.queued,
+                            onSteer: model.steer,
+                            onEdit: model.editQueued,
+                            onRemove: model.removeQueued
+                        )
+                        .transition(.move(edge: .bottom).combined(with: .opacity))
+                    }
                     if let control = model.timeline.controls.first {
                         ControlCard(control: control) { allow, answers in
                             Task { await model.respond(control, allow: allow, answers: answers) }
@@ -206,6 +250,7 @@ private struct ChatContent: View {
                         }
                     }
                 }
+                .animation(reduceMotion ? nil : Theme.spring, value: model.queued.map(\.id))
                 .composerDock()
             }
         }
@@ -226,7 +271,9 @@ private struct ChatContent: View {
                             Text(store.folderName(c.workspaceDir))
                             Text("·")
                             Image(systemName: "laptopcomputer").font(.system(size: 9))
-                            if store.state == .connected {
+                            if store.state == .connected, model.stale {
+                                Text("Updating…")
+                            } else if store.state == .connected {
                                 Text(store.selectedHost?.macName ?? "Mac")
                             } else {
                                 Text(store.state == .connecting ? "Connecting…" : "Offline")
@@ -293,6 +340,43 @@ private struct ChatContent: View {
         }
         #endif
     }
+    /// Nothing to show yet: say which nothing it is. Loading (or reaching
+    /// the Mac) draws the skeleton; a chat that really has no messages says
+    /// so; offline with nothing cached says when history will come.
+    @ViewBuilder
+    private func emptyTranscript(height: CGFloat) -> some View {
+        if model.loaded && !model.stale {
+            VStack(spacing: 8) {
+                Image(systemName: "bubble.left.and.text.bubble.right")
+                    .font(.system(size: 28, weight: .light))
+                    .foregroundStyle(Theme.faint)
+                Text("No messages yet")
+                    .font(.headline)
+                    .foregroundStyle(Theme.text)
+                Text("Send a message to get started.")
+                    .font(.subheadline)
+                    .foregroundStyle(Theme.muted)
+            }
+            .frame(maxWidth: .infinity, minHeight: max(0, height * 0.6))
+            .accessibilityElement(children: .combine)
+        } else if store.state == .connected || store.state == .connecting {
+            VStack(alignment: .leading, spacing: 16) {
+                TranscriptSkeleton()
+                if store.state == .connecting {
+                    Text("Connecting to your Mac…")
+                        .font(.caption)
+                        .foregroundStyle(Theme.muted)
+                        .frame(maxWidth: .infinity)
+                }
+            }
+        } else {
+            Label("Message history will appear when your Mac connects.", systemImage: "wifi.slash")
+                .font(.subheadline)
+                .foregroundStyle(Theme.muted)
+                .frame(maxWidth: .infinity, minHeight: max(0, height * 0.6))
+        }
+    }
+
     private func bottomMarker(height: CGFloat) -> some View {
         Color.clear
             .frame(height: 1)
@@ -705,17 +789,30 @@ private struct TableBox: View {
 
 /// Follow-ups waiting for the run to end, stacked above the composer. Steer
 /// sends one into the running turn now.
-private struct QueuedMessageRow: View {
-    let item: QueuedMessage
+private struct QueuedMessagesView: View {
+    let items: [QueuedMessage]
     let onSteer: (QueuedMessage) -> Void
     let onEdit: (QueuedMessage) -> Void
     let onRemove: (QueuedMessage) -> Void
 
     var body: some View {
+        VStack(spacing: 0) {
+            ForEach(Array(items.enumerated()), id: \.element.id) { i, item in
+                if i > 0 { Divider().overlay(Theme.border) }
+                row(item)
+            }
+        }
+        .background(Theme.surface, in: RoundedRectangle(cornerRadius: 16, style: .continuous))
+        .overlay(RoundedRectangle(cornerRadius: 16, style: .continuous).strokeBorder(Theme.border, lineWidth: 0.5))
+        .sensoryFeedback(.impact(weight: .light), trigger: items.count)
+    }
+
+    private func row(_ item: QueuedMessage) -> some View {
         HStack(spacing: 6) {
-            Label("Queued", systemImage: "clock")
+            Image(systemName: "clock")
                 .font(.system(size: 12))
                 .foregroundStyle(Theme.faint)
+                .accessibilityLabel("Queued")
             Text(item.text.isEmpty ? "\(item.images.count) image\(item.images.count == 1 ? "" : "s")" : item.text)
                 .font(Theme.label)
                 .foregroundStyle(Theme.text)
@@ -751,8 +848,6 @@ private struct QueuedMessageRow: View {
         .padding(.leading, 12)
         .padding(.trailing, 4)
         .padding(.vertical, 6)
-        .background(Theme.surface, in: RoundedRectangle(cornerRadius: 14, style: .continuous))
-        .overlay(RoundedRectangle(cornerRadius: 14, style: .continuous).strokeBorder(Theme.border, lineWidth: 0.5))
     }
 }
 
@@ -823,6 +918,31 @@ private extension View {
             background(Theme.surface, in: Circle())
                 .overlay(Circle().strokeBorder(Theme.borderAccent, lineWidth: 1))
                 .shadow(color: .black.opacity(0.12), radius: 6, y: 2)
+        }
+    }
+}
+
+private extension View {
+    /// iOS 18+: whether the end of the transcript is within `slack` of the
+    /// visible bottom, read off the scroll geometry, and whether the reader
+    /// has dragged it. Back near the end clears the drag.
+    @ViewBuilder
+    func trackJump(near: Binding<Bool>, scrolled: Binding<Bool>, slack: CGFloat) -> some View {
+        if #available(iOS 18, *) {
+            onScrollGeometryChange(for: Bool.self) { g in
+                // SwiftUI counts the bottom safe-area padding (the dock) into
+                // the content size, and the container already stops at the dock.
+                let distance = g.contentSize.height - g.contentInsets.bottom - (g.contentOffset.y + g.containerSize.height)
+                return distance <= slack
+            } action: { _, isNear in
+                near.wrappedValue = isNear
+                if isNear { scrolled.wrappedValue = false }
+            }
+            .onScrollPhaseChange { _, phase in
+                if phase == .interacting { scrolled.wrappedValue = true }
+            }
+        } else {
+            self
         }
     }
 }

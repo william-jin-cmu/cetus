@@ -572,7 +572,8 @@ export const ConversationRow = memo(function ConversationRow({
         <DropdownMenuContent
           side="right"
           align="start"
-          className="w-40"
+          size="sm"
+          className="w-36"
           // When Rename was picked, Radix would return focus to the ⋯ trigger
           // as the menu closes — yanking it off the just-mounted title input.
           // preventDefault alone leaves focus on <body> (the input's autoFocus

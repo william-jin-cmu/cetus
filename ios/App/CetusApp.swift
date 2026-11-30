@@ -7,6 +7,11 @@ struct CetusApp: App {
     @State private var pendingOffer: PairingOffer?
     @Environment(\.scenePhase) private var phase
 
+    init() {
+        // Watch the keyboard before any composer appears.
+        _ = KeyboardState.shared
+    }
+
     var body: some Scene {
         WindowGroup {
             RootView(pendingOffer: $pendingOffer)
