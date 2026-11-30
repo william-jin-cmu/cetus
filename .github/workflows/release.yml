@@ -106,12 +106,14 @@ jobs:
   macos:
     name: Build macOS arm64
     needs: version-check
-    runs-on: macos-15
+    # macOS 26 host: Xcode 26's actool (needed for the layered .icon) crashes
+    # on the macos-15 image.
+    runs-on: macos-26
     steps:
       - uses: actions/checkout@v4
 
       # The layered app icon (ios/App/CetusGlass.icon) only compiles with
-      # Xcode 26's actool; the image's default Xcode is older.
+      # Xcode 26+'s actool.
       - name: Select Xcode 26+
         run: |
           set -euo pipefail
