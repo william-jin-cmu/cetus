@@ -35,7 +35,7 @@
         "kind": "layer-color",
         "opacity": 0.6
       },
-      "specular": true,
+      "specular": false,
       "translucency": {
         "enabled": true,
         "value": 0.18
