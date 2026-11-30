@@ -104,7 +104,11 @@ if (!windows) {
     "--minimum-deployment-target", "13.0",
     "--output-partial-info-plist", path.join(compiled, "partial.plist"),
   ]);
-  iconAssets.push(path.join(compiled, "Assets.car"));
+  const car = path.join(compiled, "Assets.car");
+  if (!fs.existsSync(car)) {
+    throw new Error("actool produced no Assets.car: compiling a .icon needs Xcode 26 (xcode-select it)");
+  }
+  iconAssets.push(car);
 }
 
 // Notification sounds sit at the top of Resources: macOS resolves a

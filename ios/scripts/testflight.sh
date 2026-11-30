@@ -3,6 +3,8 @@
 # Bump CURRENT_PROJECT_VERSION in project.yml first: every upload needs a new build number.
 # Uses ASC API key A39LNF998Z (team 65N4VF5643); override with ASC_KEY_ID / ASC_ISSUER_ID.
 set -euo pipefail
+# Homebrew rsync 3.x breaks Xcode's IPA export ("Copy failed"); use the system tools.
+export PATH="/usr/bin:/bin:/usr/sbin:/sbin:$PATH"
 
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
 KEY_ID="${ASC_KEY_ID:-A39LNF998Z}"
