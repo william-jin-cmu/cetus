@@ -9,7 +9,6 @@
 import { memo, useEffect, useMemo, useRef, useState } from "react";
 import { ArrowLeft, Search, X } from "lucide-react";
 import { Input } from "@/components/ui/input";
-import { meeting } from "@/lib/i18n/messages/meeting";
 import { en as settingsEnglish } from "@/lib/i18n/messages/settings/en";
 import { Button } from "@/components/ui/button";
 import { useTranslation } from "@/lib/i18n";
@@ -19,7 +18,6 @@ import { OPEN_RUNTIME_SETTINGS_EVENT } from "@/lib/runtime-settings";
 import { GeneralSection } from "./sections/general";
 import { RuntimesSection } from "./sections/runtimes";
 import { RemoteSection } from "./sections/remote";
-import { ApiKeysSection } from "./sections/api-keys";
 import { ModelsSection } from "./sections/models";
 import { MemorySection } from "./sections/memory";
 import { SkillsSection } from "./sections/skills";
@@ -31,8 +29,6 @@ import { PermissionsSection } from "./sections/permissions";
 import { AppearanceSection } from "./sections/appearance";
 import { KeyboardShortcutsSection } from "./sections/keyboard-shortcuts";
 import { LauncherSection } from "./sections/launcher";
-import { VoiceSection } from "./sections/voice";
-import { MeetingsSection } from "./sections/meetings";
 import { ArchivedChatsSection } from "./sections/archived-chats";
 import { ScreenContextSection } from "./sections/screen-context";
 import { AmbientContextSection } from "./sections/ambient-context";
@@ -41,7 +37,6 @@ type SectionId =
   | "general"
   | "runtimes"
   | "remote"
-  | "api-keys"
   | "models"
   | "memory"
   | "skills"
@@ -53,9 +48,7 @@ type SectionId =
   | "appearance"
   | "keyboard-shortcuts"
   | "launcher"
-  | "voice"
   | "screen"
-  | "meetings"
   | "archived";
 
 type Section = {
@@ -84,7 +77,6 @@ const SECTION_GROUPS: { labelKey: string; sections: Section[] }[] = [
   {
     labelKey: "group.intelligence",
     sections: [
-      { id: "api-keys", labelKey: "nav.api-keys" },
       { id: "models", labelKey: "nav.models" },
       { id: "memory", labelKey: "nav.memory" },
       { id: "skills", labelKey: "nav.skills" },
@@ -97,9 +89,7 @@ const SECTION_GROUPS: { labelKey: string; sections: Section[] }[] = [
     labelKey: "group.inputCapture",
     sections: [
       { id: "launcher", labelKey: "nav.launcher" },
-      { id: "voice", labelKey: "nav.voice" },
       { id: "screen", labelKey: "nav.screen" },
-      { id: "meetings", labelKey: "nav.meetings" },
     ],
   },
   {
@@ -112,7 +102,7 @@ const SECTION_GROUPS: { labelKey: string; sections: Section[] }[] = [
 const SEARCH_PREFIXES: Partial<Record<SectionId, string[]>> = {
   general: ["general.", "update.", "diagnostics.", "launcher.startup."],
   runtimes: ["runtimes.", "general.cli"],
-  "api-keys": ["apiKeys."],
+  models: ["models.", "apiKeys."],
   "slash-commands": ["slashCmd."],
   connectors: ["connectors.", "discovery."],
   "keyboard-shortcuts": ["keyboard."],
@@ -170,7 +160,6 @@ export const SettingsPage = memo(function SettingsPage({
 }: Props) {
   const { t } = useTranslation("settings");
   const { t: tc } = useTranslation("common");
-  const { t: tm } = useTranslation("meeting");
   const [section, setSection] = useState<SectionId>(readSettingsSection);
   const [search, setSearch] = useState("");
   const searchRef = useRef<HTMLInputElement>(null);
@@ -181,16 +170,12 @@ export const SettingsPage = memo(function SettingsPage({
         prefixes.some((prefix) => key.startsWith(prefix)) &&
         !(item.id === "general" && key.startsWith("general.cli")),
       );
-      const meetingLabels = item.id === "meetings"
-        ? Object.entries(meeting.en).filter(([key]) => /\.(label|title)$/.test(key))
-            .flatMap(([key, value]) => [tm(key), value])
-        : [];
-      const text = [...meetingLabels, item.id, t(item.labelKey), settingsEnglish[item.labelKey as keyof typeof settingsEnglish],
+      const text = [item.id, t(item.labelKey), settingsEnglish[item.labelKey as keyof typeof settingsEnglish],
         ...keys.flatMap((key) => [t(key), settingsEnglish[key as keyof typeof settingsEnglish]])]
         .join(" ").normalize("NFKC").toLowerCase();
       return [item.id, text] as const;
     })),
-  ), [t, tm]);
+  ), [t]);
   const terms = search.normalize("NFKC").toLowerCase().trim().split(/\s+/).filter(Boolean);
   const filteredGroups = SECTION_GROUPS.map((group) => ({
     ...group,
@@ -340,13 +325,12 @@ export const SettingsPage = memo(function SettingsPage({
               <RuntimesSection />
             ) : section === "remote" ? (
               <RemoteSection />
-            ) : section === "api-keys" ? (
-              <ApiKeysSection
+            ) : section === "models" ? (
+              <ModelsSection
+                open={open}
                 storedProviders={storedProviders}
                 onSaved={onSaved}
               />
-            ) : section === "models" ? (
-              <ModelsSection open={open} />
             ) : section === "memory" ? (
               <MemorySection open={open} />
             ) : section === "skills" ? (
@@ -367,10 +351,6 @@ export const SettingsPage = memo(function SettingsPage({
               <KeyboardShortcutsSection />
             ) : section === "launcher" ? (
               <LauncherSection />
-            ) : section === "voice" ? (
-              <VoiceSection />
-            ) : section === "meetings" ? (
-              <MeetingsSection open={open} />
             ) : section === "archived" ? (
               <ArchivedChatsSection
                 open={open}

@@ -81,8 +81,9 @@ lookups for the outside world (facts, prices, docs for OTHER software), not for 
 cetus's own features.\n\
 Settings is a page with a left rail grouped into Intelligence, Input & Capture, \
 and App. The sections and what each does:\n\
-- **API Keys** (Intelligence): store model + service keys (DeepSeek, …) \
-in the OS keychain.\n\
+- **Models** (Intelligence): configure your DeepSeek API key (and optional custom \
+endpoint, also used for built-in web search) in the OS keychain, plus any custom \
+OpenAI-compatible model providers.\n\
 - **Memory** (Intelligence): durable notes about the user the agent carries \
 across conversations; user can add/edit/mute/delete.\n\
 - **Skills** (Intelligence): reusable SKILL.md instruction folders the agent can \
@@ -100,8 +101,6 @@ MCP URL plus any auth header. MCP changes show immediately in Settings → MCP a
 load into new conversations.\n\
 - **Launcher** (Input & Capture): the global quick-launch panel — summon a \
 floating composer from anywhere, optionally with a screenshot as context.\n\
-- **Voice** (Input & Capture): push-to-talk dictation into the focused app; pick \
-the recognition engine here (macOS only).\n\
 - **Screen context** (Input & Capture): event-driven on-device screen capture + \
 OCR (shoots on Enter/save/copy, window switches, and typing pauses, plus a \
 fallback timer) so the agent can recall what the user was working on; stays \

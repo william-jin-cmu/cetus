@@ -20,9 +20,7 @@ mod automation_tool;
 mod awake;
 mod ax;
 mod bash;
-mod biasing;
 pub use cetus_bridge::{bridge, pi_rpc};
-mod caps_remap;
 mod capture;
 pub mod cli;
 mod cli_backend;
@@ -31,17 +29,14 @@ mod context_budget;
 mod context_now;
 mod control;
 mod coordinator;
-mod corrections;
 mod cua;
 mod custom_models;
 #[cfg(feature = "devtest")]
 mod devtest;
 mod diagnostics;
 mod discovery;
-mod doubao;
 #[cfg(not(test))]
 mod electron;
-mod focused_text;
 mod folders;
 mod host_bridge;
 mod host_tunnel;
@@ -52,7 +47,6 @@ mod locale;
 mod mcp;
 mod mcp_oauth;
 mod mcp_tool;
-mod meeting;
 mod memory;
 mod model;
 mod model_bridge;
@@ -83,10 +77,8 @@ mod text_input;
 #[path = "text_input_stub.rs"]
 mod text_input;
 mod titling;
-mod transcripts;
 mod updater;
 mod usage;
-mod voice;
 mod webview_health;
 mod window_geom;
 
@@ -122,11 +114,8 @@ pub struct AppState {
     pi_bin: PathBuf,
     pi_dir: PathBuf,
     /// Root of the app's data dir (where the lazily-compiled native helpers and
-    /// other on-disk state live). Used by [`voice`] to resolve its Swift helper.
+    /// other on-disk state live).
     pub app_data_dir: PathBuf,
-    /// The single in-flight dictation session, shared so stop/cancel can reach
-    /// the live helper process.
-    pub dictation: voice::DictationState,
     /// User-facing default workspace (~/cetus). Used when a conversation has no
     /// explicit workspace_dir set.
     pub default_workspace: PathBuf,
@@ -382,26 +371,12 @@ pub fn start(app: &AppHandle) -> Result<(), Box<dyn std::error::Error>> {
         commands::clear_ambient_history,
         commands::ambient_recent_summary,
         commands::set_theme_appearance,
-        meeting::get_meeting_settings,
-        meeting::set_meeting_settings,
-        meeting::meeting_status,
-        meeting::meeting_start,
-        meeting::meeting_stop,
-        meeting::list_meetings,
-        meeting::delete_meeting,
-        meeting::meeting_transcript,
-        meeting::meeting_audio_dir,
-        meeting::meeting_hud_set_expanded,
-        meeting::meeting_hud_cursor_inside,
         memory::list_memories,
         memory::create_memory,
         memory::update_memory,
         memory::delete_memory,
         memory::set_memory_enabled,
         memory::clear_memories,
-        transcripts::list_transcripts,
-        transcripts::set_transcripts_enabled,
-        transcripts::clear_transcripts,
         provider::get_deepseek_base_url,
         provider::set_deepseek_base_url_cmd,
         locale::get_ui_locale,
@@ -458,11 +433,6 @@ pub fn start(app: &AppHandle) -> Result<(), Box<dyn std::error::Error>> {
         quick::open_full_disk_access_settings,
         snip::snip_finish,
         snip::snip_cancel,
-        voice::voice_permissions,
-        voice::request_voice_permissions,
-        voice::open_microphone_settings,
-        voice::insert_text,
-        voice::copy_voice_result,
         agent::get_agent_settings,
         agent::set_agent_settings,
         agent::agent_stop,
@@ -481,18 +451,12 @@ pub fn start(app: &AppHandle) -> Result<(), Box<dyn std::error::Error>> {
         terminal::terminal_stop,
     ]));
 
-    // Configurable global hotkeys. One handler dispatches by shortcut: the
-    // meeting-capture toggle (when configured) starts/stops a transcription
-    // session; anything else is the summon shortcut, which toggles the main
-    // window — forward if cetus is in the background (macOS switches to its
-    // Space on activation), or hidden ⌘H-style if it's already frontmost.
-    host::plugins::global_shortcut::set_handler(|app, shortcut, event| {
+    // Configurable global summon shortcut: toggles the main window — forward
+    // if cetus is in the background (macOS switches to its Space on
+    // activation), or hidden ⌘H-style if it's already frontmost.
+    host::plugins::global_shortcut::set_handler(|app, _shortcut, event| {
         if event.state() == host::plugins::global_shortcut::ShortcutState::Pressed {
-            if meeting::is_toggle_shortcut(shortcut) {
-                meeting::toggle_from_hotkey(app);
-            } else {
-                toggle_main(app);
-            }
+            toggle_main(app);
         }
     });
 
@@ -610,16 +574,9 @@ fn setup(app: &AppHandle) -> Result<(), Box<dyn std::error::Error>> {
 
     // Quick-launcher config drives both the panel and the native gesture
     // listener; build the shared runtime from persisted settings.
-    quick::migrate_voice_defaults(&store);
     quick::migrate_shortcut_defaults(&store);
     let quick_settings = quick::load_settings(&store);
     let quick_runtime = quick::QuickRuntime::from_settings(&quick_settings);
-    // If Caps Lock is the active voice trigger, (re)apply the HID remap
-    // now — it clears on reboot, so it has to be re-established each launch.
-    caps_remap::set_active(
-        quick_settings.voice_enabled
-            && quick::voice_gesture_code(&quick_settings.voice_gesture) == quick::VOICE_CAPS_LOCK,
-    );
 
     // The pool + dedup set are shared by AppState and the scheduler.
     let pis: Arc<Mutex<HashMap<String, Arc<pi_rpc::PiRpc>>>> = Arc::new(Mutex::new(HashMap::new()));
@@ -674,7 +631,6 @@ fn setup(app: &AppHandle) -> Result<(), Box<dyn std::error::Error>> {
         pi_bin,
         pi_dir,
         app_data_dir: app_data_dir.clone(),
-        dictation: voice::DictationState::default(),
         default_workspace,
         quick: quick_runtime.clone(),
         cua: cua.clone(),
@@ -686,7 +642,7 @@ fn setup(app: &AppHandle) -> Result<(), Box<dyn std::error::Error>> {
         cli_command_catalogs: std::sync::Mutex::new(HashMap::new()),
         cli_auto_retry: std::sync::Mutex::new(HashMap::new()),
     });
-    // Idle-sleep holds (agent turns, meetings, remote access). Must be
+    // Idle-sleep holds (agent turns, remote access). Must be
     // live before the remote server starts so its hold registers.
     awake::initialize(app.handle());
     app.manage(std::sync::Arc::new(remote_secure::SecureState::load(
@@ -701,10 +657,6 @@ fn setup(app: &AppHandle) -> Result<(), Box<dyn std::error::Error>> {
     )));
     remote_hosts::initialize(app.handle().clone());
     app.manage(terminal::TerminalRuntime::default());
-
-    // Meeting memory: the single in-flight capture session, shared by
-    // the commands, the auto-detect monitor, and the global hotkey.
-    app.manage(meeting::MeetingRuntime::default());
 
     // Background scheduler: fires due automations on a timer. Shares the
     // managed AppState's pi pool + store via a cheap ctx clone.
@@ -836,16 +788,14 @@ fn setup(app: &AppHandle) -> Result<(), Box<dyn std::error::Error>> {
             }
         });
     }
-    for label in ["quick", "voice"] {
-        if let Some(win) = app.get_webview_window(label) {
-            let win_for_hide = win.clone();
-            win.on_window_event(move |event| {
-                if let host::WindowEvent::CloseRequested { api, .. } = event {
-                    api.prevent_close();
-                    let _ = win_for_hide.hide();
-                }
-            });
-        }
+    if let Some(win) = app.get_webview_window("quick") {
+        let win_for_hide = win.clone();
+        win.on_window_event(move |event| {
+            if let host::WindowEvent::CloseRequested { api, .. } = event {
+                api.prevent_close();
+                let _ = win_for_hide.hide();
+            }
+        });
     }
 
     // The app menu lives in the Electron main process;
@@ -867,28 +817,10 @@ fn setup(app: &AppHandle) -> Result<(), Box<dyn std::error::Error>> {
         app.config().identifier.clone(),
     );
 
-    // Meeting memory (ambient audio transcription). Export the recall-log
-    // path so the `meeting-recall` pi extension can read it, then start
-    // the mic-use monitor. Off by default; cheap poll until enabled.
-    std::env::set_var("CETUS_MEETING_LOG", meeting::recall_log_path(&app_data_dir));
-    meeting::spawn_monitor(
-        app.handle().clone(),
-        app.state::<AppState>().store.clone(),
-        app_data_dir.clone(),
-    );
-
     // Persistent agent memory: export the store path so the `memory` pi
     // extension (which inherits this env) reads/writes the same file the
     // Memory settings page edits. See memory.rs.
     std::env::set_var("CETUS_MEMORY_PATH", memory::memory_path(&app_data_dir));
-
-    // Dictation history (voice context): export the store path so the
-    // `dictation-recall` pi extension (which inherits this env) reads the
-    // same file the Voice settings page edits. See transcripts.rs.
-    std::env::set_var(
-        "CETUS_DICTATION_PATH",
-        transcripts::transcripts_path(&app_data_dir),
-    );
 
     // User-installed Skills: point pi's agent dir at a cetus-managed
     // location (isolated from the user's personal ~/.pi) so pi discovers
@@ -961,25 +893,6 @@ fn setup(app: &AppHandle) -> Result<(), Box<dyn std::error::Error>> {
         if let Some(win) = app.get_webview_window("snip") {
             if let Ok(ptr) = win.ns_window() {
                 panel::configure(ptr);
-            }
-        }
-        // The dictation HUD: a never-key panel so the app being dictated
-        // into keeps focus and the injected keystrokes land there. No
-        // vibrancy — the HUD draws its own solid black capsule, and a
-        // frosted layer behind it only bled a highlight past the pill's
-        // edges (the "weird line" above the capsule). The window stays
-        // fully transparent so only the capsule shows.
-        if let Some(win) = app.get_webview_window("voice") {
-            if let Ok(ptr) = win.ns_window() {
-                panel::configure_hud(ptr);
-            }
-        }
-        // The meeting-recording pill gets the same never-key panel
-        // treatment: it floats over full-screen meeting apps without
-        // stealing focus from the call.
-        if let Some(win) = app.get_webview_window("meeting") {
-            if let Ok(ptr) = win.ns_window() {
-                panel::configure_hud(ptr);
             }
         }
         hotkey::spawn_listener(app.handle().clone(), quick_runtime);
@@ -1089,11 +1002,6 @@ pub fn electron_app_event(app: &AppHandle, kind: &str, payload: &serde_json::Val
         "exit" => {
             window_geom::flush(&app.state::<AppState>().store);
             app.state::<terminal::TerminalRuntime>().shutdown_all();
-            // Hand Caps Lock back to the OS if we'd remapped it for dictation.
-            caps_remap::restore();
-            // A dev hot-reload or app quit must never orphan a meeting
-            // helper with the microphone/system-audio tap still active.
-            meeting::shutdown_capture();
             // The sessions killed below take their in-flight turns with
             // them — no outcome will ever settle, so persist the
             // interruption first (synchronous rusqlite write; the process

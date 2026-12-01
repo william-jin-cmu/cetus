@@ -45,63 +45,6 @@ pub struct QuickSettings {
     /// "new" (always a fresh conversation) | "last" (continue the latest one).
     pub session_mode: String,
 
-    // ---- Global voice dictation (Wispr-Flow style) ----
-    // `#[serde(default)]` so upgrading from a pre-voice settings blob keeps the
-    // user's launcher prefs instead of resetting everything to default.
-    /// Master switch for hold-to-talk dictation anywhere on the system.
-    #[serde(default)]
-    pub voice_enabled: bool,
-    /// Push-to-talk modifier held while speaking:
-    /// "right_cmd" | "right_option" | "fn".
-    #[serde(default = "default_voice_gesture")]
-    pub voice_gesture: String,
-    /// Opt-in legacy shortcut: double-tap the voice trigger to toggle
-    /// hands-free dictation. Off by default.
-    #[serde(default)]
-    pub voice_handsfree_shortcut: bool,
-    /// How the transcript is inserted into the focused app:
-    /// "type" (Unicode key synthesis) | "paste" (clipboard + ⌘V).
-    #[serde(default = "default_voice_insert_mode")]
-    pub voice_insert_mode: String,
-    /// Run the transcript through the Ark cleanup model (thought-to-text:
-    /// filler removal, self-correction collapse, punctuation) before inserting
-    /// it (global dictation only). On by default — the cleanup layer is where
-    /// most of the perceived accuracy of best-in-class dictation lives; it
-    /// silently no-ops without a `volc_ark` key.
-    #[serde(default = "default_true")]
-    pub voice_cleanup: bool,
-    /// Override for the Ark cleanup model id (e.g. a newer Seed snapshot).
-    /// Empty = the built-in default in `titling.rs`.
-    #[serde(default)]
-    pub voice_cleanup_model: String,
-    /// Speech-recognition engine: "doubao" (Volcano Engine real-time streaming
-    /// ASR — works in CN, ~90ms tail, native zh/en code-switch) or "apple"
-    /// (on-device SFSpeechRecognizer — instant but single-locale). Doubao falls
-    /// back to Apple when its key is missing. Defaults to "doubao".
-    #[serde(default = "default_voice_asr_engine")]
-    pub voice_asr_engine: String,
-    /// Bias Doubao recognition toward the user's vocabulary + current topic by
-    /// injecting a `corpus` (hotwords + context) into the request — closer to how
-    /// 豆包输入法 uses context. On by default: without it recognition runs with
-    /// zero personalization, which is the single biggest gap vs Wispr-class
-    /// apps. Only affects the Doubao engine; gracefully empty without
-    /// Accessibility trust. Read from the store at session start.
-    #[serde(default = "default_true")]
-    pub voice_context_biasing: bool,
-    /// User-maintained hotword list, one term per line. Fed into the recognition
-    /// `corpus` as boosted words. Only used when `voice_context_biasing` is on.
-    #[serde(default)]
-    pub voice_hotwords: String,
-    /// ID of a server-side hotword table (热词词表) created in the Volcano console.
-    /// Holds the long-tail personal dictionary that won't fit the ≤16 inline
-    /// hotword budget; sent as `corpus.boosting_table_id`. Empty = none. Only used
-    /// when `voice_context_biasing` is on.
-    #[serde(default)]
-    pub voice_boosting_table_id: String,
-    /// Play a soft "bubble" pop when the dictation capsule appears. On by default
-    /// (default fn so an old settings blob keeps the cue rather than silencing it).
-    #[serde(default = "default_voice_start_sound")]
-    pub voice_start_sound: bool,
     /// Register cetus as a macOS login item so it starts (in the background) when the
     /// user logs in. Off by default. Applied via the host's autostart plugin every
     /// time settings are saved, so the OS login item tracks this flag.
@@ -118,15 +61,11 @@ pub struct QuickSettings {
     /// session. Read at quit time, so toggling takes effect immediately.
     #[serde(default = "default_true")]
     pub confirm_quit: bool,
-    /// Keep the Mac from idle-sleeping while an agent turn or a meeting
-    /// recording is in flight (system sleep only — the display still sleeps
-    /// and locks). On by default; applied immediately via `awake`.
+    /// Keep the Mac from idle-sleeping while an agent turn is in flight
+    /// (system sleep only — the display still sleeps and locks). On by
+    /// default; applied immediately via `awake`.
     #[serde(default = "default_true")]
     pub keep_awake_while_working: bool,
-}
-
-fn default_voice_start_sound() -> bool {
-    true
 }
 
 fn default_true() -> bool {
@@ -141,18 +80,6 @@ fn default_gesture_shot() -> String {
     "off".into()
 }
 
-fn default_voice_gesture() -> String {
-    "right_option".into()
-}
-
-fn default_voice_insert_mode() -> String {
-    "type".into()
-}
-
-fn default_voice_asr_engine() -> String {
-    "doubao".into()
-}
-
 impl Default for QuickSettings {
     fn default() -> Self {
         Self {
@@ -161,17 +88,6 @@ impl Default for QuickSettings {
             gesture_shot: default_gesture_shot(),
             summon_hotkey: String::new(),
             session_mode: "new".into(),
-            voice_enabled: false,
-            voice_gesture: default_voice_gesture(),
-            voice_handsfree_shortcut: false,
-            voice_insert_mode: default_voice_insert_mode(),
-            voice_cleanup: true,
-            voice_cleanup_model: String::new(),
-            voice_asr_engine: default_voice_asr_engine(),
-            voice_context_biasing: true,
-            voice_hotwords: String::new(),
-            voice_boosting_table_id: String::new(),
-            voice_start_sound: true,
             launch_on_startup: false,
             auto_update: true,
             confirm_quit: true,
@@ -183,55 +99,23 @@ impl Default for QuickSettings {
 const SETTINGS_KEY: &str = "quick_launch";
 
 pub fn load_settings(store: &crate::store::Store) -> QuickSettings {
-    let mut settings: QuickSettings = store
+    store
         .get_setting(SETTINGS_KEY)
         .ok()
         .flatten()
         .and_then(|s| serde_json::from_str(&s).ok())
-        .unwrap_or_default();
-    settings.voice_cleanup = true;
-    settings.voice_cleanup_model.clear();
-    settings.voice_insert_mode = default_voice_insert_mode();
-    settings.voice_boosting_table_id.clear();
-    settings
+        .unwrap_or_default()
 }
 
 fn save_settings(store: &crate::store::Store, s: &QuickSettings) -> anyhow::Result<()> {
-    let mut s = s.clone();
-    s.voice_cleanup = true;
-    s.voice_cleanup_model.clear();
-    s.voice_insert_mode = default_voice_insert_mode();
-    s.voice_boosting_table_id.clear();
-    let json = serde_json::to_string(&s)?;
+    let json = serde_json::to_string(s)?;
     store.set_setting(SETTINGS_KEY, &json)?;
     Ok(())
 }
 
-/// One-time migration: context biasing flipped to default-ON for the
-/// voice-accuracy overhaul, but `save_settings` serializes the full struct, so
-/// every pre-existing settings blob carries an explicit `false` that a serde
-/// default can't reach. Cleanup is always normalized on load/save.
-pub fn migrate_voice_defaults(store: &crate::store::Store) {
-    const MARKER: &str = "voice_defaults_v2_migrated";
-    if matches!(store.get_setting(MARKER), Ok(Some(_))) {
-        return;
-    }
-    let mut s = load_settings(store);
-    if !s.voice_context_biasing {
-        s.voice_context_biasing = true;
-        if let Err(e) = save_settings(store, &s) {
-            tracing::warn!("voice defaults migration failed: {e}");
-            return; // retry next launch; marker not set
-        }
-        tracing::info!("voice defaults migration: context biasing enabled");
-    }
-    let _ = store.set_setting(MARKER, "1");
-}
-
 /// Move installations that still have the exact old shortcut set onto the new
 /// collision-free grammar. Any customization opts the user out: defaults must
-/// never overwrite a deliberate binding. Hands-free itself is independently
-/// default-off via serde for every existing settings blob.
+/// never overwrite a deliberate binding.
 pub fn migrate_shortcut_defaults(store: &crate::store::Store) {
     const MARKER: &str = "shortcut_defaults_v3_migrated";
     if matches!(store.get_setting(MARKER), Ok(Some(_))) {
@@ -243,21 +127,18 @@ pub fn migrate_shortcut_defaults(store: &crate::store::Store) {
             tracing::warn!("shortcut defaults migration failed: {error}");
             return;
         }
-        tracing::info!("shortcut defaults migration: launcher=both Cmd, voice=hold right Option");
+        tracing::info!("shortcut defaults migration: launcher=both Cmd");
     }
     let _ = store.set_setting(MARKER, "1");
 }
 
 fn apply_shortcut_defaults_v3(settings: &mut QuickSettings) -> bool {
-    let untouched_old_defaults = settings.gesture_plain == "both_cmd"
-        && settings.gesture_shot == "both_opt"
-        && settings.voice_gesture == "right_cmd";
+    let untouched_old_defaults =
+        settings.gesture_plain == "both_cmd" && settings.gesture_shot == "both_opt";
     if !untouched_old_defaults {
         return false;
     }
     settings.gesture_shot = "off".into();
-    settings.voice_gesture = "right_option".into();
-    settings.voice_handsfree_shortcut = false;
     true
 }
 
@@ -303,45 +184,6 @@ pub fn gesture_actions(s: &QuickSettings) -> (u8, u8, u8, u8) {
     (bcmd, bopt, dcmd, dopt)
 }
 
-// Push-to-talk modifier for global voice dictation. `caps_lock` is special: it
-// isn't a real modifier — it's HID-remapped to F18 (see `caps_remap.rs`) and the
-// event tap drives push-to-talk off that key's KeyDown/KeyUp instead of flags.
-pub const VOICE_RIGHT_CMD: u8 = 0;
-pub const VOICE_RIGHT_OPTION: u8 = 1;
-pub const VOICE_FN: u8 = 2;
-pub const VOICE_CAPS_LOCK: u8 = 3;
-
-pub fn voice_gesture_code(g: &str) -> u8 {
-    match g {
-        "right_option" => VOICE_RIGHT_OPTION,
-        "fn" => VOICE_FN,
-        "caps_lock" => VOICE_CAPS_LOCK,
-        _ => VOICE_RIGHT_CMD,
-    }
-}
-
-// Transcript insertion strategy (see text_input.rs).
-pub const INSERT_TYPE: u8 = 0;
-pub const INSERT_PASTE: u8 = 1;
-
-// Live dictation session kind, owned by the voice worker (see hotkey.rs) and
-// read by the polling monitor so it never starts push-to-talk over an existing
-// (hands-free) session. The worker is the single writer.
-pub const SESSION_NONE: u8 = 0;
-pub const SESSION_PTT: u8 = 1;
-pub const SESSION_HANDSFREE: u8 = 2;
-
-// Speech-recognition engine (see voice.rs / doubao.rs).
-pub const ASR_APPLE: u8 = 0;
-pub const ASR_DOUBAO: u8 = 1;
-
-pub fn asr_engine_code(e: &str) -> u8 {
-    match e {
-        "apple" => ASR_APPLE,
-        _ => ASR_DOUBAO,
-    }
-}
-
 /// Lock-free view of the launcher config shared with the native key-tap thread,
 /// so toggling the gesture / disabling the launcher in settings takes effect
 /// live without rebuilding the tap.
@@ -385,33 +227,6 @@ pub struct QuickRuntime {
     /// Launcher content height in CSS px at 100% zoom, reported by the panel
     /// as its input/attachments grow. 0 = unknown (use the compact base).
     pub content_height: Arc<AtomicU32>,
-
-    // ---- Global voice dictation (read live by the hotkey thread) ----
-    pub voice_enabled: Arc<AtomicBool>,
-    pub voice_gesture: Arc<AtomicU8>,
-    /// Whether clean double-taps of `voice_gesture` may toggle hands-free.
-    /// Disabled by default.
-    pub voice_handsfree_shortcut: Arc<AtomicBool>,
-    pub voice_insert_mode: Arc<AtomicU8>,
-    pub voice_cleanup: Arc<AtomicBool>,
-    /// Recognition engine, read at start: [`ASR_APPLE`] | [`ASR_DOUBAO`].
-    pub voice_asr_engine: Arc<AtomicU8>,
-    /// Whether to play the soft "bubble" cue when the capsule appears.
-    pub voice_start_sound: Arc<AtomicBool>,
-    /// Monotonic counter the event tap bumps once per detected double-tap of the
-    /// voice trigger. The monitor consumes the delta and asks the worker to
-    /// toggle hands-free, so a fast double-tap never desyncs (each increment is a
-    /// distinct toggle command, serialized by the worker).
-    pub voice_hf_gen: Arc<AtomicU32>,
-    /// The currently-live dictation kind ([`SESSION_NONE`] | [`SESSION_PTT`] |
-    /// [`SESSION_HANDSFREE`]), written ONLY by the voice worker and read by the
-    /// monitor so it won't start push-to-talk over an existing session.
-    pub voice_session_kind: Arc<AtomicU8>,
-    /// Transient push-to-talk state, written by the event tap and read by the
-    /// dictation monitor thread (not persisted): the trigger modifier is cleanly
-    /// held, and whether a non-modifier key dirtied the hold (a real shortcut).
-    pub ptt_held: Arc<AtomicBool>,
-    pub ptt_dirty: Arc<AtomicBool>,
 }
 
 impl QuickRuntime {
@@ -430,17 +245,6 @@ impl QuickRuntime {
             snip_stash: Arc::new(std::sync::Mutex::new(None)),
             scale_pct: Arc::new(AtomicU32::new(100)),
             content_height: Arc::new(AtomicU32::new(0)),
-            voice_enabled: Arc::new(AtomicBool::new(s.voice_enabled)),
-            voice_gesture: Arc::new(AtomicU8::new(voice_gesture_code(&s.voice_gesture))),
-            voice_handsfree_shortcut: Arc::new(AtomicBool::new(s.voice_handsfree_shortcut)),
-            voice_insert_mode: Arc::new(AtomicU8::new(INSERT_TYPE)),
-            voice_cleanup: Arc::new(AtomicBool::new(true)),
-            voice_asr_engine: Arc::new(AtomicU8::new(asr_engine_code(&s.voice_asr_engine))),
-            voice_start_sound: Arc::new(AtomicBool::new(s.voice_start_sound)),
-            voice_hf_gen: Arc::new(AtomicU32::new(0)),
-            voice_session_kind: Arc::new(AtomicU8::new(SESSION_NONE)),
-            ptt_held: Arc::new(AtomicBool::new(false)),
-            ptt_dirty: Arc::new(AtomicBool::new(false)),
         }
     }
 
@@ -451,24 +255,6 @@ impl QuickRuntime {
         self.act_both_opt.store(bopt, Ordering::Relaxed);
         self.act_double_cmd.store(dcmd, Ordering::Relaxed);
         self.act_double_opt.store(dopt, Ordering::Relaxed);
-        self.voice_enabled.store(s.voice_enabled, Ordering::Relaxed);
-        self.voice_handsfree_shortcut
-            .store(s.voice_handsfree_shortcut, Ordering::Relaxed);
-        let new_gesture = voice_gesture_code(&s.voice_gesture);
-        if self.voice_gesture.swap(new_gesture, Ordering::Relaxed) != new_gesture {
-            // Reconfiguring the trigger mid-hold would otherwise leave ptt_held
-            // stuck against the old modifier (no FlagsChanged fires for a key
-            // that didn't physically move). Hard-reset the PTT signals so any
-            // in-flight hold is abandoned cleanly under the new trigger.
-            self.ptt_held.store(false, Ordering::Relaxed);
-            self.ptt_dirty.store(false, Ordering::Relaxed);
-        }
-        self.voice_insert_mode.store(INSERT_TYPE, Ordering::Relaxed);
-        self.voice_cleanup.store(true, Ordering::Relaxed);
-        self.voice_asr_engine
-            .store(asr_engine_code(&s.voice_asr_engine), Ordering::Relaxed);
-        self.voice_start_sound
-            .store(s.voice_start_sound, Ordering::Relaxed);
     }
 }
 
@@ -496,11 +282,6 @@ pub async fn set_quick_settings(
 ) -> Result<(), String> {
     save_settings(&state.store, &settings).map_err(|e| e.to_string())?;
     state.quick.apply(&settings);
-    // Caps Lock as the voice trigger needs an HID remap to suppress its system
-    // toggle; apply or restore it to match the current selection.
-    crate::caps_remap::set_active(
-        settings.voice_enabled && voice_gesture_code(&settings.voice_gesture) == VOICE_CAPS_LOCK,
-    );
     // The summon hotkey is a real OS shortcut (not part of the ⌘-gesture tap),
     // so re-register it whenever settings change — no restart needed.
     crate::apply_summon_hotkey(&app, &settings.summon_hotkey);
@@ -663,8 +444,6 @@ mod tests {
         let actions = gesture_actions(&settings);
         // both Cmd, both Option, double Cmd, double right Option
         assert_eq!(actions, (ACT_PLAIN, ACT_NONE, ACT_NONE, ACT_NONE));
-        assert_eq!(settings.voice_gesture, "right_option");
-        assert!(!settings.voice_handsfree_shortcut);
     }
 
     #[test]
@@ -683,14 +462,10 @@ mod tests {
     fn migrates_only_the_untouched_old_shortcut_set() {
         let mut old = QuickSettings {
             gesture_shot: "both_opt".into(),
-            voice_gesture: "right_cmd".into(),
-            voice_handsfree_shortcut: true,
             ..Default::default()
         };
         assert!(apply_shortcut_defaults_v3(&mut old));
         assert_eq!(old.gesture_shot, "off");
-        assert_eq!(old.voice_gesture, "right_option");
-        assert!(!old.voice_handsfree_shortcut);
 
         let mut customized = old.clone();
         customized.gesture_plain = "double_cmd".into();

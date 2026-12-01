@@ -24,12 +24,17 @@ export const en = {
   "nav.models": "Models",
   "models.title": "Models",
   "models.description":
-    "Add your own OpenAI-compatible model providers — a base URL, an API key, and model ids. Their models then appear in the chat model picker alongside the built-in tiers.",
+    "Configure your DeepSeek API key (stored in your OS keychain; also powers built-in web search and auto-titling) or add custom OpenAI-compatible providers.",
+  "models.deepseek.hint":
+    "Stored in your OS keychain. Saving restarts the pi subprocess so the new key takes effect immediately.",
+  "models.custom.title": "Custom providers",
+  "models.custom.description":
+    "Add your own OpenAI-compatible model providers — a base URL, an API key, and model ids. Their models then appear in the chat model picker alongside DeepSeek.",
   "models.empty": "No custom providers yet.",
   "models.add": "Add provider",
   "models.noKey": "No key",
   "models.footnote":
-    "Background tasks (auto-titles, meeting notes) use DeepSeek when its key is set, otherwise your first custom provider.",
+    "Background tasks (auto-titles) use DeepSeek when its key is set, otherwise your first custom provider.",
   "models.name.label": "Name",
   "models.name.placeholder": "OpenRouter, my vLLM box, …",
   "models.baseUrl.label": "Base URL",
@@ -61,19 +66,13 @@ export const en = {
   "nav.general": "General",
   "nav.runtimes": "Runtimes",
   "nav.remote": "Remote access",
-  "nav.api-keys": "API Keys",
   "nav.memory": "Memory",
   "nav.plugins": "Plugins",
   "nav.skills": "Skills",
   "nav.slash-commands": "Slash commands",
   "nav.connectors": "MCP",
   "nav.launcher": "Launcher",
-  "nav.voice": "Voice",
   "nav.screen": "Screen context",
-  "notifications.event.meeting.label": "Meeting capture",
-  "notifications.event.meeting.description":
-    "Transcription started, and the notes are ready afterwards.",
-  "nav.meetings": "Meetings",
   "nav.agent-control": "Computer & Browser",
   "nav.appearance": "Appearance",
   "nav.keyboard-shortcuts": "Keyboard shortcuts",
@@ -94,16 +93,13 @@ export const en = {
   "permissions.status.needed": "Needed",
   "permissions.notifications.label": "Notifications",
   "permissions.notifications.description":
-    "Alerts when a task finishes, needs your input, or a meeting is captured.",
+    "Alerts when a task finishes or needs your input.",
   "permissions.accessibility.label": "Accessibility",
   "permissions.accessibility.description":
-    "Global hotkeys, the quick launcher, and typing dictated or agent text into other apps.",
+    "Global hotkeys, the quick launcher, and typing agent text into other apps.",
   "permissions.screen.label": "Screen Recording",
   "permissions.screen.description":
     "Screenshot launcher and screen-context memory (capturing what's on screen).",
-  "permissions.microphone.label": "Microphone",
-  "permissions.microphone.description":
-    "Voice dictation and meeting transcription.",
   "permissions.fullDisk.label": "Full Disk Access",
   "permissions.fullDisk.description":
     'Lets agents read files inside other apps\' folders (Mail, WeChat, Notes…) without macOS asking "access data from other apps" every time.',
@@ -119,7 +115,7 @@ export const en = {
   "onboarding.runtime.deepseekKey": "DeepSeek API key",
   "onboarding.runtime.save": "Save key",
   "onboarding.runtime.keyNote":
-    "Optional. Add it now, or later in Settings → API keys or Models. Stored in your macOS Keychain.",
+    "Optional. Add it now, or later in Settings → Models. Stored in your macOS Keychain.",
   "onboarding.runtime.note":
     "Only the agents left on appear in the runtime picker. Change this anytime in Settings → Runtimes.",
   "onboarding.skip": "Skip for now",
@@ -226,7 +222,7 @@ export const en = {
     "Ask before Cmd+Q closes Cetus, so a slip of the hand doesn't interrupt running agents.",
   "general.keepAwake.label": "Keep Mac awake while working",
   "general.keepAwake.description":
-    "Hold off system sleep while an agent turn or meeting recording is running. The display still sleeps and locks; closing the lid still sleeps.",
+    "Hold off system sleep while an agent turn is running. The display still sleeps and locks; closing the lid still sleeps.",
   "general.cliAgents.label": "CLI agents: skip permission prompts",
   "general.cliAgents.description":
     "Let external runtimes run without approval prompts. Off = tool calls ask first through approval cards in the chat.",
@@ -248,21 +244,14 @@ export const en = {
   "update.installed": "Update downloaded — restart to apply.",
   "update.failed": "Update failed. Try again later.",
 
-  // --- API keys ---------------------------------------------------------
+  // --- DeepSeek key & endpoint (shown in Models) ------------------------
   "providers.deepseek": "DeepSeek",
-  "providers.exa": "Exa (web search)",
-  "providers.tavily": "Tavily (web search)",
-  "providers.doubao": "Doubao (voice)",
-  "providers.volcArk": "Volcano Ark (rewrite)",
-  "apiKeys.title": "API keys",
-  "apiKeys.description":
-    "All optional. Claude Code, Codex and the other CLI runtimes use their own sign-in. DeepSeek powers the built-in Cetus agent; the rest unlock web search and cloud voice. Keys are stored in your OS keychain, and saving restarts the built-in agent so they take effect immediately.",
   "apiKeys.stored": "● stored",
   "apiKeys.unsaved": "● unsaved",
   "apiKeys.replace": "Replace",
   "apiKeys.deepseekUrl.label": "DeepSeek API URL",
   "apiKeys.deepseekUrl.hint":
-    "Optional. Routes all DeepSeek traffic — the agent plus titling and meeting minutes — through a custom OpenAI-compatible base URL (proxy or self-host). Blank uses the default api.deepseek.com.",
+    "Optional. Routes all DeepSeek traffic — the agent, web search, and titling — through a custom OpenAI-compatible base URL (proxy or self-host). Blank uses the default api.deepseek.com.",
 
   // --- Notifications ----------------------------------------------------
   "notifications.title": "Notifications",
@@ -384,7 +373,7 @@ export const en = {
   // --- Keyboard shortcuts ----------------------------------------------
   "keyboard.title": "Keyboard shortcuts",
   "keyboard.description":
-    "Customize app shortcuts used while Cetus is focused. Global shortcuts for the launcher and meetings stay in their own sections.",
+    "Customize app shortcuts used while Cetus is focused. Global shortcuts for the launcher stay in its own section.",
   "keyboard.search": "Search shortcuts",
   "keyboard.resetAll": "Reset all",
   "keyboard.column.command": "Command",
@@ -399,75 +388,6 @@ export const en = {
     "Always {runtime} — the built-in runtime keeps the first slot.",
   "keyboard.runtimeSlot.empty":
     "Empty — enable more runtimes in Settings › Runtimes.",
-
-  // --- Voice dictation --------------------------------------------------
-  "voice.title": "Voice dictation",
-  "voice.description":
-    "Speak instead of type. Pick the recognition engine below, then hold the push-to-talk key to dictate into the focused app.",
-  "voice.macOnly": "Voice dictation is available on macOS only.",
-  "voice.needPerms":
-    "Dictation needs Microphone and Speech Recognition access.",
-  "voice.grantAccess": "Grant access",
-  "voice.openSettings": "Open Settings",
-  "voice.permsGranted": "● Microphone & Speech Recognition access granted",
-  "voice.engine.label": "Recognition engine",
-  "voice.engine.doubaoDesc":
-    "Doubao (Volcano Engine) real-time streaming — fastest (~90ms), live text as you speak, great at mixed Chinese/English, works in mainland China. Needs a Doubao API key (X-Api-Key).",
-  "voice.engine.appleDesc":
-    "Apple on-device — instant, audio never leaves your Mac, but weaker at Chinese/English code-switching.",
-  "voice.engine.opt.doubao": "Doubao (cloud)",
-  "voice.engine.opt.apple": "Apple (on-device)",
-  "voice.gesture.rightOption": "Right ⌥",
-  "voice.gesture.fn": "fn (Globe)",
-  "voice.gesture.rightCmd": "Right ⌘",
-  "voice.enable.label": "System-wide dictation",
-  "voice.enable.description":
-    "Hold {gesture} anywhere to dictate; release to insert the text into the focused app.",
-  "voice.needAccessibility":
-    "Typing into other apps needs Accessibility access (the same grant the launcher uses).",
-  "voice.triggerKey.label": "Trigger key",
-  "voice.triggerKey.holdDesc":
-    "Hold this modifier to talk and release to insert. A short tap is ignored, so normal shortcuts keep working.",
-  "voice.triggerKey.opt.rightCmd": "Right ⌘",
-  "voice.triggerKey.opt.rightOption": "Right ⌥",
-  "voice.triggerKey.opt.fn": "fn",
-  "voice.triggerKey.opt.capsLock": "Caps Lock",
-  "voice.triggerKey.capsNote":
-    "Cetus reassigns Caps Lock to dictation while it's running and restores it when you quit.",
-  "voice.handsfreeShortcut.label": "Hands-free double-tap shortcut",
-  "voice.handsfreeShortcut.description":
-    "Optional and off by default. Double-tap {gesture} to start or stop hands-free dictation. If that double-tap is assigned to the launcher, the launcher takes priority. Requires Doubao.",
-  "voice.insert.label": "Insert with",
-  "voice.insert.description":
-    "Type sends synthetic keystrokes; Paste uses the clipboard + ⌘V (more robust in some apps, briefly replaces your clipboard).",
-  "voice.insert.opt.type": "Type",
-  "voice.insert.opt.paste": "Paste",
-  "voice.cleanup.label": "Clean up with AI",
-  "voice.cleanup.description":
-    "Turn raw speech into what you meant to type: collapse self-corrections (“make it 3pm… no wait, 5pm”), drop filler words, fix punctuation. Requires a Volcano Ark (rewrite) API key — a separate LLM key from the Doubao voice key. Push-to-talk only — hands-free inserts each sentence live.",
-  "voice.cleanup.modelLabel": "Cleanup model",
-  "voice.cleanup.modelHint":
-    "Ark model id used for the rewrite. Leave empty for the built-in default; if a snapshot is retired, Cetus automatically falls back to the previous one.",
-  "voice.biasing.label": "Bias to your vocabulary",
-  "voice.biasing.description":
-    "Boost recognition of your terms and what you're writing by sending hotwords plus the focused field's text to Doubao. Also learns from your edits: shortly after inserting, Cetus re-reads the same field and saves spelling fixes you made (e.g. names) to a local correction dictionary. Doubao engine only; password fields are never read.",
-  "voice.biasing.hotwordsLabel": "Hotwords",
-  "voice.biasing.hotwordsHint":
-    "One term per line, under 10 characters each — names, jargon, and product names you say often (English or Chinese). Cetus also learns terms from your dictation automatically.",
-  "voice.biasing.hotwordsPlaceholder": "DeepSeek\nTauri\ncetus",
-  "voice.biasing.tableLabel": "Hotword table ID",
-  "voice.biasing.tableHint":
-    "For a larger personal dictionary than the list above holds: create a hotword table (热词词表) in the Volcano console and paste its ID here. The inline list above still takes priority.",
-  "voice.biasing.tablePlaceholder": "e.g. 6543210abcdef",
-  "voice.startSound.label": "Start sound",
-  "voice.startSound.description":
-    "Play a soft bubble pop when the dictation capsule appears, so you know it's listening.",
-  "voice.history.label": "Save dictation history",
-  "voice.history.description":
-    "Keep a log of what you dictate so you — and the agent (via the recall_dictation tool) — can refer back to it. Off by default.",
-  "voice.history.empty":
-    "Nothing dictated yet — your transcripts will show up here.",
-  "voice.history.clear": "Clear history ({n})",
 
   // --- Screen context ---------------------------------------------------
   "screen.title": "Screen context",

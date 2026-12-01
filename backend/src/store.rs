@@ -8,7 +8,6 @@
 mod ambient;
 mod automations;
 mod conversations;
-mod meetings;
 mod messages;
 mod screenshots;
 mod search;
@@ -180,43 +179,14 @@ pub struct AxSearchHit {
     pub snippet: String,
 }
 
-/// One recorded meeting (ambient-audio transcription session). Transcript text
-/// lives in `meeting_segments`; this is the session header the UI lists.
-#[derive(Debug, Clone, Serialize, Deserialize)]
-#[serde(rename_all = "camelCase")]
-pub struct Meeting {
-    pub id: String,
-    pub started_ts: i64,
-    pub ended_ts: Option<i64>,
-    /// Model-generated short title; None until the post-meeting summary ran.
-    pub title: Option<String>,
-    /// Model-generated markdown minutes; None when summaries are off/skipped.
-    pub summary: Option<String>,
-    /// Bundle id of the app that triggered auto-detection (e.g. "us.zoom.xos").
-    /// None for manual sessions.
-    pub app_name: Option<String>,
-    pub segment_count: i64,
-}
-
-/// One transcript segment within a meeting. `source` is "mic" (the user) or
-/// "system" (everyone else, heard through the speakers).
-#[derive(Debug, Clone, Serialize, Deserialize)]
-#[serde(rename_all = "camelCase")]
-pub struct MeetingSegment {
-    pub ts: i64,
-    pub source: String,
-    pub text: String,
-}
-
 pub struct Store {
     /// The write connection. All mutations (and anything that must read its own
     /// just-written row) go through this single serialized handle.
     conn: Mutex<Connection>,
     /// A second connection to the same WAL database, dedicated to hot read paths
-    /// (conversation list/get, settings, automations, screenshot + meeting
-    /// queries). WAL lets a reader run concurrently with the writer, so UI reads
-    /// no longer block behind the continuous screen-capture / meeting-segment
-    /// writes that monopolised the single connection. Writers see no change.
+    /// (conversation list/get, settings, automations, screenshot queries). WAL
+    /// lets a reader run concurrently with the writer, so UI reads no longer
+    /// block behind continuous screen-capture writes. Writers see no change.
     read_conn: Mutex<Connection>,
 }
 
@@ -321,28 +291,6 @@ impl Store {
             -- so there are no triggers to keep in sync.
             CREATE VIRTUAL TABLE IF NOT EXISTS screenshots_fts
                 USING fts5(id UNINDEXED, ocr_text);
-
-            -- Meeting memory (ambient audio transcription). Text only — no
-            -- audio is ever stored. Additive like app_settings so it survives
-            -- a conversations-table reset. See meeting.rs.
-            CREATE TABLE IF NOT EXISTS meetings (
-                id TEXT PRIMARY KEY,
-                started_ts INTEGER NOT NULL,
-                ended_ts INTEGER,
-                title TEXT,
-                summary TEXT,
-                app_name TEXT,
-                segment_count INTEGER NOT NULL DEFAULT 0
-            );
-            CREATE INDEX IF NOT EXISTS idx_meeting_started ON meetings (started_ts DESC);
-            CREATE TABLE IF NOT EXISTS meeting_segments (
-                id TEXT PRIMARY KEY,
-                meeting_id TEXT NOT NULL,
-                ts INTEGER NOT NULL,
-                source TEXT NOT NULL,
-                text TEXT NOT NULL
-            );
-            CREATE INDEX IF NOT EXISTS idx_mseg_meeting ON meeting_segments (meeting_id, ts);
 
             -- Transcript rows for CLI-backend conversations (claude-code /
             -- codex). pi conversations replay history from their session jsonl;

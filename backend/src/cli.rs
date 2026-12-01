@@ -38,15 +38,12 @@ USAGE
   cetus thread list                    Your threads: id, title, runtime, status
   cetus thread read <id>               A thread's task + latest full reply
   cetus thread stop <id>               Interrupt a thread's running turn
-  cetus meeting list [--limit <n>]     Recorded meetings (on-device transcription)
-  cetus meeting transcript <id|latest> One meeting: summary + full transcript
   cetus ping | version | help
 
 WHEN TO REACH FOR WHAT
   The user says "this", "here", "the doc/error/message I have open", or the
   request is ambiguous without seeing their screen → `cetus context now` FIRST
   The user asks what they did / read / worked on earlier → `cetus context`
-  The user refers to something said in a meeting or call → `cetus meeting`
   You made or fetched a file the user should receive    → `cetus artifact`
   Recurring or scheduled work                           → `cetus cron`
   Long or parallel work best done in its own session    → `cetus thread`
@@ -72,12 +69,6 @@ CONTEXT FLAGS (timeline & search; default range = today):
   --by app                           Timeline: rollup only, no per-window lines
   --text                             Timeline: add screen-text excerpts
   --limit <n>                        Search: max hits (default 10, max 40)
-
-MEETING — Cetus transcribes meetings on-device (opt-in). In a transcript,
-`you` is the user's microphone; `them` is everyone else, heard through system
-audio. `list` shows recent sessions (LIVE = still recording); `transcript`
-prints one meeting's summary plus its full timestamped transcript — grep it
-for specifics. Text only; audio, when kept, never leaves the machine.
 
 THREAD — a thread is an ordinary Cetus session (shown in the user's Threads
 view) that works on one task. Nothing is reported back to your conversation:
@@ -126,23 +117,13 @@ fn run_inner(args: &[String]) -> Result<String, String> {
         | ["cron"]
         | ["cron", "help"]
         | ["context"]
-        | ["context", "help"]
-        | ["meeting"]
-        | ["meeting", "help"] => Ok(HELP.to_string()),
+        | ["context", "help"] => Ok(HELP.to_string()),
         ["context", rest @ ..] => context_cmd(rest),
         ["thread"] | ["thread", "help" | "--help" | "-h"] => Ok(HELP.to_string()),
         ["thread", _, rest @ ..] if rest.iter().any(|a| matches!(*a, "--help" | "-h")) => {
             Ok(HELP.to_string())
         }
         ["thread", rest @ ..] => thread_cmd(rest),
-        ["meeting", "list"] => request(&json!({ "op": "meeting.list" })).map(text_field),
-        ["meeting", "list", "--limit", n] => {
-            let n: u64 = n.parse().map_err(|_| format!("bad --limit {n:?}"))?;
-            request(&json!({ "op": "meeting.list", "limit": n })).map(text_field)
-        }
-        ["meeting", "transcript", id] => {
-            request(&json!({ "op": "meeting.transcript", "id": id })).map(text_field)
-        }
         ["ping"] => request(&json!({ "op": "ping" })).map(|_| "ok".to_string()),
         ["version"] => request(&json!({ "op": "version" })).map(pretty),
         ["artifact", path] => artifact_marker(path),
@@ -557,8 +538,6 @@ mod tests {
             "context timeline",
             "context search",
             "context get",
-            "meeting list",
-            "meeting transcript",
         ] {
             assert!(HELP.contains(cmd), "help is missing `{cmd}`");
         }

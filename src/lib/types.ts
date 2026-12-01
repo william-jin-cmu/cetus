@@ -116,30 +116,6 @@ export interface QuickSettings {
    *  string = no hotkey. */
   summonHotkey: string;
   sessionMode: QuickSessionMode;
-  /** Master switch for global hold-to-talk dictation. */
-  voiceEnabled: boolean;
-  /** Push-to-talk modifier held while speaking. */
-  voiceGesture: VoiceGesture;
-  /** Opt-in double-tap of the voice trigger for hands-free mode. Off by
-   *  default. */
-  voiceHandsfreeShortcut: boolean;
-  /** How a global transcript is inserted into the focused app. */
-  voiceInsertMode: VoiceInsertMode;
-  /** Clean the transcript (thought-to-text) before inserting (global only). */
-  voiceCleanup: boolean;
-  /** Override for the Ark cleanup model id; empty = built-in default. */
-  voiceCleanupModel: string;
-  /** Recognition engine: Doubao streaming cloud (zh/en) vs Apple on-device. */
-  voiceAsrEngine: VoiceAsrEngine;
-  /** Bias Doubao recognition toward the user's vocabulary + what they're
-   *  writing (hotwords + context). Doubao engine only. */
-  voiceContextBiasing: boolean;
-  /** User hotword list, one term per line — boosted during recognition. */
-  voiceHotwords: string;
-  /** ID of a server-side hotword table (热词词表) for the long-tail dictionary. */
-  voiceBoostingTableId: string;
-  /** Play a soft bubble pop when the dictation capsule appears. */
-  voiceStartSound: boolean;
   /** Register cetus as a login item so it starts (in the tray) at login. */
   launchOnStartup: boolean;
   /** Silently check for and install app updates in the background at launch
@@ -147,8 +123,8 @@ export interface QuickSettings {
   autoUpdate: boolean;
   /** Ask "Quit Cetus?" before quitting (Cmd+Q, menu, tray). On by default. */
   confirmQuit: boolean;
-  /** Keep the Mac from idle-sleeping while an agent turn or meeting recording
-   *  is running. System sleep only: the display still sleeps and locks. */
+  /** Keep the Mac from idle-sleeping while an agent turn is running.
+   *  System sleep only: the display still sleeps and locks. */
   keepAwakeWhileWorking: boolean;
 }
 
@@ -158,17 +134,6 @@ export const DEFAULT_QUICK_SETTINGS: QuickSettings = {
   gestureShot: "off",
   summonHotkey: "",
   sessionMode: "new",
-  voiceEnabled: false,
-  voiceGesture: "right_option",
-  voiceHandsfreeShortcut: false,
-  voiceInsertMode: "type",
-  voiceCleanup: true,
-  voiceCleanupModel: "",
-  voiceAsrEngine: "doubao",
-  voiceContextBiasing: true,
-  voiceHotwords: "",
-  voiceBoostingTableId: "",
-  voiceStartSound: true,
   launchOnStartup: false,
   autoUpdate: true,
   confirmQuit: true,
@@ -450,69 +415,6 @@ export const DEFAULT_MODEL_CHOICE: ModelChoice = {
   model: "flash",
   reasoning: "high",
 };
-
-// ---- Voice dictation ------------------------------------------------------
-
-/** Which surface started a dictation, echoed back on every voice event so a
- *  surface can ignore a session it didn't start. */
-export type VoiceTarget = "composer" | "quick" | "global";
-
-/** macOS Microphone + Speech Recognition authorization, from the Swift helper.
- *  Each is "authorized" | "denied" | "restricted" | "undetermined" | "unknown"
- *  | "unsupported". */
-export interface VoicePermissions {
-  mic: string;
-  speech: string;
-}
-
-/** Payload on the `voice-partial` / `voice-final` / `voice-ready` /
- *  `voice-error` / `voice-level` events Rust emits while a dictation runs. */
-export interface VoiceEventPayload {
-  target: VoiceTarget;
-  code?: string;
-  sessionId?: number;
-  text?: string;
-  message?: string;
-  /** Live mic amplitude 0…1 (on `voice-level`), for the waveform indicator. */
-  level?: number;
-}
-
-/** A spelling learned from the user's post-dictation edit. */
-export interface VoiceDictionaryEventPayload extends VoiceEventPayload {
-  terms: string[];
-}
-
-/** How global dictation inserts the transcript into the focused app. */
-export type VoiceInsertMode = "type" | "paste";
-
-/** Speech-recognition engine for voice dictation. "apple" = on-device
- *  SFSpeechRecognizer (instant, weaker zh/en); "doubao" = Volcano Engine
- *  (Doubao) real-time streaming cloud — fastest (~90ms), live partials, great
- *  zh/en, works in mainland China; needs a Doubao X-Api-Key. */
-export type VoiceAsrEngine = "apple" | "doubao";
-
-/** Global push-to-talk trigger (held down while speaking). */
-export type VoiceGesture = "right_cmd" | "right_option" | "fn" | "caps_lock";
-
-// ---- Dictation history (voice context) ------------------------------------
-
-/** One saved dictation transcript. Mirrors the Rust `TranscriptEntry`
- *  (backend/src/transcripts.rs). */
-export interface TranscriptEntry {
-  id: string;
-  text: string;
-  /** Which surface produced it: "composer" | "quick" | "global". */
-  target: string;
-  createdAt: number;
-}
-
-/** The dictation-history store: a master switch + the saved transcripts. When
- *  `enabled` is false, cetus neither records new dictations nor lets the agent
- *  recall them (via the `recall_dictation` tool). Off by default (privacy). */
-export interface TranscriptState {
-  enabled: boolean;
-  entries: TranscriptEntry[];
-}
 
 // ---- DEV-ONLY eval bridge (devtest Cargo feature) -------------------------
 
@@ -1028,6 +930,8 @@ export type AppEvent =
   | { type: "skills_updated" }
   // MCP servers changed out-of-band — the manage_mcp tool updated the MCP store.
   | { type: "mcp_updated" }
+  // Desktop sidebar workspaces changed — remote surfaces refresh their folder list.
+  | { type: "workspaces_updated" }
   // A live computer/browser-use step: the agent took an action on the user's
   // behalf. Drives the in-chat "Controlling …" panel (AgentControlCard).
   | {
@@ -1037,17 +941,6 @@ export type AppEvent =
       action: string;
       highlightedIndex?: number;
       screenshotJpeg?: string;
-    }
-  // Meeting memory lifecycle: a capture session started ("started"), ended
-  // ("stopped" — capture is over, summary may still be running), or its
-  // transcript landed ("saved", with the generated title when a summary ran).
-  // The frontend notifies on started/saved; "stopped" only resyncs UI state.
-  | {
-      type: "meeting_event";
-      kind: "started" | "stopped" | "saved";
-      meetingId: string;
-      app: string | null;
-      title: string | null;
     }
   // A coordinator's thread tool (coordinator-tools extension) is asking the
   // frontend, which owns sessions, to start / message / list / read / stop one

@@ -52,18 +52,12 @@ export const de = {
   "general.keepAwake.label": "Mac während der Arbeit wach halten",
   "general.keepAwake.description":
     "Verhindert den Ruhezustand, solange ein Agent-Durchlauf oder eine Meeting-Aufnahme läuft. Das Display schaltet sich weiterhin ab und sperrt sich; Zuklappen versetzt den Mac weiterhin in den Ruhezustand.",
-  "nav.api-keys": "API-Schlüssel",
   "nav.memory": "Gedächtnis",
   "nav.skills": "Fähigkeiten",
   "nav.slash-commands": "Slash-Befehle",
   "nav.connectors": "MCP",
   "nav.launcher": "Launcher",
-  "nav.voice": "Sprache",
   "nav.screen": "Bildschirmkontext",
-  "notifications.event.meeting.label": "Meeting-Aufzeichnung",
-  "notifications.event.meeting.description":
-    "Transkription gestartet, und danach ist das Protokoll fertig.",
-  "nav.meetings": "Meetings",
   "nav.agent-control": "Computer & Browser",
   "nav.appearance": "Erscheinungsbild",
   "nav.notifications": "Benachrichtigungen",
@@ -71,13 +65,6 @@ export const de = {
   "nav.archived": "Archivierte Chats",
 
   "providers.deepseek": "DeepSeek",
-  "providers.exa": "Exa (Websuche)",
-  "providers.tavily": "Tavily (Websuche)",
-  "providers.doubao": "Doubao (Sprache)",
-  "providers.volcArk": "Volcano Ark (Umschreiben)",
-  "apiKeys.title": "API-Schlüssel",
-  "apiKeys.description":
-    "Schlüssel werden im Schlüsselbund deines Betriebssystems gespeichert. Beim Speichern wird der pi-Subprozess neu gestartet, damit neue Schlüssel sofort wirksam werden.",
   "apiKeys.stored": "● gespeichert",
   "apiKeys.unsaved": "● ungespeichert",
   "apiKeys.replace": "Ersetzen",
@@ -159,53 +146,6 @@ export const de = {
   "appearance.permaLayers.label": "Flüssiges Hover-Rendering",
   "appearance.permaLayers.description":
     "Hält Hover-Überblendungen auf eigenen Compositing-Ebenen, damit Zeilen bei gebrochenem Zoom nicht zittern. Verbraucht zusätzlichen Grafikspeicher; zum Vergleich abschaltbar.",
-
-  "voice.title": "Sprachdiktat",
-  "voice.description":
-    "Sprich, statt zu tippen. Wähle unten die Erkennungs-Engine und halte dann die Push-to-Talk-Taste, um in die fokussierte App zu diktieren.",
-  "voice.macOnly": "Sprachdiktat ist nur unter macOS verfügbar.",
-  "voice.needPerms": "Diktat benötigt Mikrofon- und Spracherkennungszugriff.",
-  "voice.grantAccess": "Zugriff gewähren",
-  "voice.openSettings": "Einstellungen öffnen",
-  "voice.permsGranted": "● Mikrofon- und Spracherkennungszugriff gewährt",
-  "voice.engine.label": "Erkennungs-Engine",
-  "voice.engine.doubaoDesc":
-    "Doubao (Volcano Engine) Echtzeit-Streaming — am schnellsten (~90ms), Live-Text während du sprichst, hervorragend bei gemischtem Chinesisch/Englisch, funktioniert in Festlandchina. Benötigt einen Doubao-API-Schlüssel (X-Api-Key).",
-  "voice.engine.appleDesc":
-    "Apple auf dem Gerät — sofort, Audio verlässt nie deinen Mac, aber schwächer beim Wechsel zwischen Chinesisch/Englisch.",
-  "voice.engine.opt.doubao": "Doubao (Cloud)",
-  "voice.engine.opt.apple": "Apple (auf dem Gerät)",
-  "voice.gesture.rightOption": "Rechte ⌥",
-  "voice.gesture.fn": "fn (Globus)",
-  "voice.gesture.rightCmd": "Rechte ⌘",
-  "voice.enable.label": "Systemweites Diktat",
-  "voice.enable.description":
-    "Halte überall {gesture}, um zu diktieren; loslassen, um den Text in die fokussierte App einzufügen.",
-  "voice.needAccessibility":
-    "Das Tippen in andere Apps benötigt Bedienungshilfen-Zugriff (dieselbe Berechtigung wie der Launcher).",
-  "voice.triggerKey.label": "Auslösetaste",
-  "voice.triggerKey.holdDesc":
-    "Halte diesen Modifikator zum Sprechen (loslassen zum Einfügen); doppeltippe ihn für freihändig, wobei jeder Satz beim Beenden eingefügt wird — erneut doppeltippen zum Stoppen. Tasten der rechten Hand vermeiden Konflikte mit normalen Tastenkürzeln. Freihändig benötigt die Doubao-Engine.",
-  "voice.triggerKey.opt.rightCmd": "Rechte ⌘",
-  "voice.triggerKey.opt.rightOption": "Rechte ⌥",
-  "voice.triggerKey.opt.fn": "fn",
-  "voice.triggerKey.opt.capsLock": "Feststelltaste",
-  "voice.triggerKey.capsNote":
-    "Cetus belegt die Feststelltaste während der Ausführung mit dem Diktat und stellt sie beim Beenden wieder her.",
-  "voice.insert.label": "Einfügen mit",
-  "voice.insert.description":
-    "Tippen sendet synthetische Tastenanschläge; Einfügen verwendet die Zwischenablage + ⌘V (in manchen Apps robuster, ersetzt kurzzeitig deine Zwischenablage).",
-  "voice.insert.opt.type": "Tippen",
-  "voice.insert.opt.paste": "Einfügen",
-  "voice.cleanup.label": "Mit KI bereinigen",
-  "voice.cleanup.description":
-    "Nutze DeepSeek, um Füllwörter zu entfernen und die Zeichensetzung vor dem Einfügen zu korrigieren. Erfordert einen DeepSeek-API-Schlüssel. Nur Push-to-Talk — freihändig fügt jeden Satz live ein.",
-  "voice.history.label": "Diktatverlauf speichern",
-  "voice.history.description":
-    "Führe ein Protokoll über das, was du diktierst, damit du — und der Agent (über das recall_dictation-Tool) — darauf zurückgreifen kannst. Standardmäßig aus.",
-  "voice.history.empty":
-    "Noch nichts diktiert — deine Transkripte erscheinen hier.",
-  "voice.history.clear": "Verlauf löschen ({n})",
 
   "screen.title": "Bildschirmkontext",
   "screen.description":

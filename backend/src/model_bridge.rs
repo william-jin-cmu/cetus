@@ -124,7 +124,8 @@ fn is_model_not_found(error: &str, model_id: &str) -> bool {
 /// credential store last complained about (Keychain failures are otherwise
 /// swallowed — see [`secrets`]).
 fn missing_key_message() -> String {
-    let base = "No DeepSeek API key reached the agent. Open Settings → API keys and save your DeepSeek key.";
+    let base =
+        "No DeepSeek API key reached the agent. Open Settings → Models and save your DeepSeek key.";
     match secrets::store_error() {
         Some(e) => format!("{base} The OS credential store could not be read: {e}"),
         None => base.to_string(),

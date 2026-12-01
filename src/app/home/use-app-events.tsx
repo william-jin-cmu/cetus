@@ -388,27 +388,6 @@ export function useAppEvents({
               }
             }
             break;
-          case "meeting_event": {
-            // Meeting capture lifecycle → localized OS notification. "started"
-            // doubles as the consent surface (you should always know cetus is
-            // transcribing), "saved" carries the generated title when one ran.
-            // "stopped" is a UI-resync signal only — no notification.
-            if (evt.kind === "stopped") break;
-            const started = evt.kind === "started";
-            dispatchNotification("meeting", {
-              title: tt(
-                "meeting",
-                started ? "notify.started.title" : "notify.saved.title",
-              ),
-              body:
-                (!started && evt.title) ||
-                tt(
-                  "meeting",
-                  started ? "notify.started.body" : "notify.saved.body",
-                ),
-            });
-            break;
-          }
         }
       });
       if (cancelled) u();

@@ -294,13 +294,3 @@ pub async fn clear_memories(state: State<'_, AppState>) -> CmdResult<()> {
     s.entries.clear();
     write_state(&path, &s)
 }
-
-// ---- Non-command access (callers without a command `State`) ----------
-
-/// Read-only snapshot of the store for callers without a command `State`
-/// (e.g. the dictation biasing pass).
-pub fn snapshot(app_data_dir: &Path) -> MemoryState {
-    let path = memory_path(app_data_dir);
-    let _guard = file_lock().lock().unwrap();
-    read_state(&path)
-}

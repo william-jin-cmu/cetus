@@ -23,12 +23,17 @@ export const zh = {
   "nav.models": "模型",
   "models.title": "模型",
   "models.description":
-    "添加你自己的 OpenAI 兼容模型供应商——填入 Base URL、API key 和模型 id，即可在会话的模型选择器里和内置档位一起使用。",
+    "配置 DeepSeek API 密钥（保存在系统钥匙串中，同时用于内置网页搜索与自动标题），或添加自定义 OpenAI 兼容模型供应商。",
+  "models.deepseek.hint":
+    "密钥保存在系统钥匙串中。保存后会重启 pi 子进程，新密钥即刻生效。",
+  "models.custom.title": "自定义供应商",
+  "models.custom.description":
+    "添加你自己的 OpenAI 兼容模型供应商——填入 Base URL、API key 和模型 id，即可在会话的模型选择器里和 DeepSeek 一起使用。",
   "models.empty": "还没有自定义供应商。",
   "models.add": "添加供应商",
   "models.noKey": "未配 key",
   "models.footnote":
-    "后台任务（自动标题、会议纪要）在配置了 DeepSeek key 时用 DeepSeek，否则用你的第一个自定义供应商。",
+    "后台任务（自动标题）在配置了 DeepSeek key 时用 DeepSeek，否则用你的第一个自定义供应商。",
   "models.name.label": "名称",
   "models.name.placeholder": "OpenRouter、我的 vLLM 机器……",
   "models.baseUrl.label": "Base URL",
@@ -139,7 +144,7 @@ export const zh = {
     "按 Cmd+Q 退出 Cetus 前先询问，避免误触打断正在运行的智能体。",
   "general.keepAwake.label": "任务运行时保持唤醒",
   "general.keepAwake.description":
-    "智能体回合或会议录制进行中时阻止 Mac 进入睡眠。屏幕仍会正常关闭并锁定，合盖仍会睡眠。",
+    "智能体回合进行中时阻止 Mac 进入睡眠。屏幕仍会正常关闭并锁定，合盖仍会睡眠。",
   "general.cliAgents.label": "CLI 智能体：跳过权限确认",
   "general.cliAgents.description":
     "允许外部 Runtime 跳过逐项确认。关闭后工具调用会通过聊天中的审批卡片先询问。",
@@ -160,18 +165,13 @@ export const zh = {
   "update.installing": "正在下载更新…",
   "update.installed": "更新已下载 — 重启以应用。",
   "update.failed": "更新失败，请稍后重试。",
-  "nav.api-keys": "API 密钥",
   "nav.memory": "记忆",
   "nav.plugins": "插件",
   "nav.skills": "技能",
   "nav.slash-commands": "斜杠命令",
   "nav.connectors": "MCP",
   "nav.launcher": "启动器",
-  "nav.voice": "语音",
   "nav.screen": "屏幕上下文",
-  "notifications.event.meeting.label": "会议记录",
-  "notifications.event.meeting.description": "开始转写时提醒，纪要生成后通知。",
-  "nav.meetings": "会议",
   "nav.agent-control": "电脑与浏览器",
   "nav.appearance": "外观",
   "nav.keyboard-shortcuts": "键盘快捷键",
@@ -192,15 +192,13 @@ export const zh = {
   "permissions.status.needed": "待授权",
   "permissions.notifications.label": "通知",
   "permissions.notifications.description":
-    "任务完成、需要你确认、或会议被记录时弹出提醒。",
+    "任务完成或需要你确认时弹出提醒。",
   "permissions.accessibility.label": "辅助功能",
   "permissions.accessibility.description":
-    "全局快捷键、快速启动器，以及把听写或智能体生成的文字输入到其它应用。",
+    "全局快捷键、快速启动器，以及把智能体生成的文字输入到其它应用。",
   "permissions.screen.label": "屏幕录制",
   "permissions.screen.description":
     "截图启动器与屏幕上下文记忆（捕捉屏幕上的内容）。",
-  "permissions.microphone.label": "麦克风",
-  "permissions.microphone.description": "语音听写与会议转录。",
   "permissions.fullDisk.label": "完全磁盘访问",
   "permissions.fullDisk.description":
     "允许智能体读取其它应用目录里的文件（邮件、微信、备忘录等），不再反复弹出「访问其他 App 的数据」。",
@@ -216,7 +214,7 @@ export const zh = {
   "onboarding.runtime.deepseekKey": "DeepSeek API 密钥",
   "onboarding.runtime.save": "保存密钥",
   "onboarding.runtime.keyNote":
-    "可选。可以现在填写，也可以稍后在「设置 → API 密钥」或「模型」中配置。密钥保存在 macOS 钥匙串中。",
+    "可选。可以现在填写，也可以稍后在「设置 → 模型」中配置。密钥保存在 macOS 钥匙串中。",
   "onboarding.runtime.note":
     "只有开启的智能体会出现在 Runtime 选择器中，之后可在「设置 → Runtime」中随时调整。",
   "onboarding.skip": "暂时跳过",
@@ -229,19 +227,12 @@ export const zh = {
     "全部可选——没有它们 cetus 也能正常运行，每项功能只需要它自己用到的权限。",
 
   "providers.deepseek": "DeepSeek",
-  "providers.exa": "Exa（网页搜索）",
-  "providers.tavily": "Tavily（网页搜索）",
-  "providers.doubao": "豆包（语音）",
-  "providers.volcArk": "Volcano Ark（改写）",
-  "apiKeys.title": "API 密钥",
-  "apiKeys.description":
-    "均为可选。Claude Code、Codex 等 CLI Runtime 使用各自的登录状态。DeepSeek 用于内置的 Cetus 智能体，其余密钥用于联网搜索和云端语音。密钥保存在系统钥匙串中，保存后会重启内置智能体，新密钥即刻生效。",
   "apiKeys.stored": "● 已保存",
   "apiKeys.unsaved": "● 未保存",
   "apiKeys.replace": "替换",
   "apiKeys.deepseekUrl.label": "DeepSeek API 地址",
   "apiKeys.deepseekUrl.hint":
-    "可选。将所有 DeepSeek 请求（主 agent，以及标题生成、会议纪要）改走自定义的 OpenAI 兼容地址（代理或自建）。留空则使用默认 api.deepseek.com。",
+    "可选。将所有 DeepSeek 请求（主 agent、网页搜索与标题生成）改走自定义的 OpenAI 兼容地址（代理或自建）。留空则使用默认 api.deepseek.com。",
 
   "notifications.title": "通知",
   "notifications.description":
@@ -349,7 +340,7 @@ export const zh = {
 
   "keyboard.title": "键盘快捷键",
   "keyboard.description":
-    "自定义 Cetus 处于前台时使用的应用内快捷键。启动器和会议的全局快捷键仍在各自页面里设置。",
+    "自定义 Cetus 处于前台时使用的应用内快捷键。启动器的全局快捷键仍在对应页面里设置。",
   "keyboard.search": "搜索快捷键",
   "keyboard.resetAll": "全部恢复默认",
   "keyboard.column.command": "命令",
@@ -363,72 +354,6 @@ export const zh = {
   "keyboard.runtimeSlot.pinned":
     "固定为 {runtime}——内置 Runtime 始终占第一位。",
   "keyboard.runtimeSlot.empty": "空位——可在「设置 › Runtime」中启用更多。",
-
-  "voice.title": "语音听写",
-  "voice.description":
-    "用说话代替打字。在下方选择识别引擎，然后按住快捷键即可向当前应用听写。",
-  "voice.macOnly": "语音听写仅在 macOS 上可用。",
-  "voice.needPerms": "听写需要麦克风和语音识别权限。",
-  "voice.grantAccess": "授予权限",
-  "voice.openSettings": "打开系统设置",
-  "voice.permsGranted": "● 已授予麦克风和语音识别权限",
-  "voice.engine.label": "识别引擎",
-  "voice.engine.doubaoDesc":
-    "豆包（火山引擎）实时流式识别——最快（约 90 毫秒），边说边出文字，擅长中英文混说，在中国大陆可用。需要豆包 API 密钥（X-Api-Key）。",
-  "voice.engine.appleDesc":
-    "Apple 本地识别——即时响应，音频不会离开你的 Mac，但中英文混说能力较弱。",
-  "voice.engine.opt.doubao": "豆包（云端）",
-  "voice.engine.opt.apple": "Apple（本地）",
-  "voice.gesture.rightOption": "右 ⌥",
-  "voice.gesture.fn": "fn（地球键）",
-  "voice.gesture.rightCmd": "右 ⌘",
-  "voice.enable.label": "全系统听写",
-  "voice.enable.description":
-    "在任意位置按住 {gesture} 即可听写；松开后文字会插入当前应用。",
-  "voice.needAccessibility":
-    "向其他应用输入文字需要辅助功能权限（与启动器所用权限相同）。",
-  "voice.triggerKey.label": "触发键",
-  "voice.triggerKey.holdDesc":
-    "按住该修饰键说话，松开后插入。短按不会触发，正常组合键仍可照常使用。",
-  "voice.triggerKey.opt.rightCmd": "右 ⌘",
-  "voice.triggerKey.opt.rightOption": "右 ⌥",
-  "voice.triggerKey.opt.fn": "fn",
-  "voice.triggerKey.opt.capsLock": "Caps Lock",
-  "voice.triggerKey.capsNote":
-    "选用后，Cetus 运行期间会把 Caps Lock 专用于语音听写，退出时自动恢复。",
-  "voice.handsfreeShortcut.label": "双击进入免手持模式",
-  "voice.handsfreeShortcut.description":
-    "可选，默认关闭。双击 {gesture} 可开始或停止免手持听写。若同一双击已分配给启动器，则启动器优先。仅豆包引擎支持。",
-  "voice.insert.label": "插入方式",
-  "voice.insert.description":
-    "“键入”发送模拟按键；“粘贴”使用剪贴板 + ⌘V（在某些应用中更可靠，但会短暂占用剪贴板）。",
-  "voice.insert.opt.type": "键入",
-  "voice.insert.opt.paste": "粘贴",
-  "voice.cleanup.label": "AI 智能润色",
-  "voice.cleanup.description":
-    "把口语整理成你想打的字：自动折叠口误改正（“约三点…啊不对，五点”只保留五点）、去除口头语、修正标点。需要 Volcano Ark (rewrite) API 密钥——这是独立的大模型密钥，和豆包语音密钥不是同一个。仅按住说话模式可用——免手持模式会逐句实时插入。",
-  "voice.cleanup.modelLabel": "润色模型",
-  "voice.cleanup.modelHint":
-    "用于润色的 Ark 模型 ID。留空使用内置默认；若快照下线会自动回退到上一代模型。",
-  "voice.biasing.label": "偏向你的词汇",
-  "voice.biasing.description":
-    "把热词和当前输入框的内容一起发给豆包，提升你常用术语和当前语境的识别准确率。同时从你的修改中学习：插入后片刻会回读同一输入框，把你手动改正的拼写（如人名）存入本地纠错词典。仅豆包引擎可用；绝不读取密码框。",
-  "voice.biasing.hotwordsLabel": "热词",
-  "voice.biasing.hotwordsHint":
-    "每行一个词，每个少于 10 个字符——你常说的人名、术语、产品名（中英文均可）。Cetus 也会自动从你的听写中学习新词。",
-  "voice.biasing.hotwordsPlaceholder": "DeepSeek\nTauri\ncetus",
-  "voice.biasing.tableLabel": "热词词表 ID",
-  "voice.biasing.tableHint":
-    "需要比上面列表更大的个人词典时：在火山控制台创建热词词表，把它的 ID 粘贴到这里。上面的内联列表仍然优先生效。",
-  "voice.biasing.tablePlaceholder": "例如 6543210abcdef",
-  "voice.startSound.label": "启动音效",
-  "voice.startSound.description":
-    "胶囊出现时播放一声轻柔的气泡音，让你知道开始听写了。",
-  "voice.history.label": "保存听写历史",
-  "voice.history.description":
-    "记录你听写的内容，方便你和智能体（通过 recall_dictation 工具）日后回顾。默认关闭。",
-  "voice.history.empty": "还没有听写内容——你的转写记录会显示在这里。",
-  "voice.history.clear": "清空历史（{n}）",
 
   "screen.title": "屏幕上下文",
   "screen.description":

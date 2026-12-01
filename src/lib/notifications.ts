@@ -25,8 +25,7 @@ import { api } from "@/lib/api";
  * other thing worth interrupting for is the agent blocking on your input. */
 export type NotifyEvent =
   | "task_finished" // an agent run finished (reply / board task / automation), ok or error
-  | "awaiting_input" // the agent is blocked on a dialog (confirm/select/input/editor)
-  | "meeting"; // meeting capture started / notes saved (the consent surface)
+  | "awaiting_input"; // the agent is blocked on a dialog (confirm/select/input/editor)
 
 /** What a notification sounds like: the system default, nothing, or one of
  *  the sounds bundled with Cetus (ids match electron/main.ts). */
@@ -79,11 +78,6 @@ export const NOTIFY_EVENTS: {
     labelKey: "notifications.event.awaiting_input.label",
     descriptionKey: "notifications.event.awaiting_input.description",
   },
-  {
-    id: "meeting",
-    labelKey: "notifications.event.meeting.label",
-    descriptionKey: "notifications.event.meeting.description",
-  },
 ];
 
 const DEFAULT_PREFS: NotificationPrefs = {
@@ -93,7 +87,6 @@ const DEFAULT_PREFS: NotificationPrefs = {
   events: {
     task_finished: true,
     awaiting_input: true,
-    meeting: true,
   },
 };
 

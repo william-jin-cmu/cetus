@@ -1,6 +1,7 @@
 /**
  * web-search.ts — a pi extension that gives a TEXT-ONLY agent a lightweight web
- * lookup capability via Exa or Tavily, with ZERO npm dependencies (global `fetch`).
+ * lookup capability via DeepSeek's built-in web search, with ZERO npm
+ * dependencies (global `fetch`).
  *
  * ---------------------------------------------------------------------------
  * WHY THIS EXISTS
@@ -9,21 +10,16 @@
  * tools (`browser_*`), which spin up a managed Chrome over CDP. For plain
  * information lookup — "what's the price of X", "who is the CEO of Y", "find
  * recent news about Z" — driving a real browser is slow, fragile, and overkill.
- * Without this extension the model has no choice: the browser is the *only* web
- * path, so it opens Chrome even for a one-line fact. This tool gives it a cheap
- * text path instead:
- *   - web_search(query) -> ranked results + concise snippets/highlights
+ * This tool gives it a cheap text path instead:
+ *   - web_search(query) -> synthesized answer + ranked source URLs via DeepSeek
  *   - web_fetch(url)    -> readable page text, capped, no browser
- * The agent-control system prompt (see pi_rpc.rs::agent_control_system_prompt)
- * routes read-only lookups here and reserves the browser for genuine
- * interaction (clicking, typing, login, multi-step stateful flows).
  *
  * ---------------------------------------------------------------------------
  * AUTH
  * ---------------------------------------------------------------------------
- * Requires an Exa or Tavily API key for web_search. The host injects keys at
+ * Reuses `DEEPSEEK_API_KEY` (and optional `DEEPSEEK_BASE_URL`) injected at
  * spawn time from the keychain (see backend/src/secrets.rs -> load_env).
- * Changing a key respawns pi, so provider selection is re-evaluated.
+ * Changing the key respawns pi, so web_search activates immediately.
  */
 
 import { lookup } from "node:dns/promises";
@@ -49,16 +45,6 @@ interface ToolDefinition {
 	): Promise<ToolTextResult>;
 }
 
-/**
- * pi expects every tool's execute() to resolve to an AgentToolResult
- * ({ content: [...] }) — NOT a bare string. Returning a string leaves
- * result.content === undefined, so the toolResult is stored with no content;
- * the NEXT request build then crashes in the openai-completions provider
- * (`toolMsg.content.filter(...)` on undefined → "undefined is not an object
- * (evaluating 'content')"), the assistant turn ends with stopReason "error",
- * and the agent goes silent. Every string payload must go through textResult().
- * (Matches the shape automation-tools.ts and mcp-bridge.ts already return.)
- */
 type ToolTextResult = { content: Array<{ type: "text"; text: string }> };
 
 interface ExtensionContext {
@@ -71,19 +57,15 @@ type Extension = (ctx: ExtensionContext) => void;
 // Constants
 // ============================================================================
 
-const TAVILY_SEARCH_URL = "https://api.tavily.com/search";
-const TAVILY_EXTRACT_URL = "https://api.tavily.com/extract"; // web_fetch quality fallback
-const EXA_SEARCH_URL = "https://api.exa.ai/search";
-const EXA_CONTENTS_URL = "https://api.exa.ai/contents";
-
-const MIN_USEFUL_TEXT = 200; // below this, a plain fetch is treated as "thin" → fall back
+const DEEPSEEK_DEFAULT_BASE = "https://api.deepseek.com";
+const DEEPSEEK_SEARCH_MODEL = "deepseek-flash";
 
 const DEFAULT_COUNT = 5;
 const MAX_COUNT = 10;
-const SNIPPET_CAP = 500; // per-result snippet, chars
 const EXTRACT_CAP = 6000; // web_fetch body, chars — matches browser_extract
 const FETCH_BODY_CAP = 2_000_000; // raw HTML read cap before stripping (~2MB)
-const REQUEST_TIMEOUT_MS = 20_000;
+const SEARCH_TIMEOUT_MS = 45_000;
+const FETCH_TIMEOUT_MS = 20_000;
 // Some sites 403 a default fetch UA; present as a normal browser.
 const BROWSER_UA =
 	"Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0 Safari/537.36";
@@ -101,6 +83,14 @@ function clamp(n: unknown, lo: number, hi: number, fallback: number): number {
 	return Math.max(lo, Math.min(hi, v));
 }
 
+function deepseekSearchUrl(): string {
+	const raw = (process.env.DEEPSEEK_BASE_URL?.trim() || DEEPSEEK_DEFAULT_BASE).replace(/\/+$/, "");
+	const withoutV1 = raw.endsWith("/v1") ? raw.slice(0, -3) : raw;
+	if (withoutV1.endsWith("/anthropic/v1/messages")) return withoutV1;
+	if (withoutV1.endsWith("/anthropic")) return `${withoutV1}/v1/messages`;
+	return `${withoutV1}/anthropic/v1/messages`;
+}
+
 // ============================================================================
 // SSRF guard
 // ----------------------------------------------------------------------------
@@ -111,8 +101,6 @@ function clamp(n: unknown, lo: number, hi: number, fallback: number): number {
 // link-local/CGNAT/metadata targets, resolve bare hostnames and check every
 // resolved IP, and follow redirects MANUALLY so a public URL can't 30x into an
 // internal one (the classic redirect TOCTOU). Fail closed on resolve errors.
-// (Exa/Tavily extract paths are unaffected — they fetch server-side, so that
-// SSRF surface is the provider's, not the user's machine/network.)
 // ============================================================================
 
 const MAX_REDIRECTS = 5;
@@ -206,57 +194,63 @@ async function isSafeUrl(raw: string): Promise<{ ok: true } | { ok: false; reaso
 	return { ok: true };
 }
 
-/** POST a JSON body to Tavily with bearer auth and a hard timeout. */
-async function tavily(url: string, key: string, body: Record<string, unknown>): Promise<any> {
+/** Call DeepSeek's Anthropic-compatible `/v1/messages` endpoint with server-side
+ *  `web_search_20250305` enabled. */
+async function deepseekSearch(
+	key: string,
+	query: string,
+	maxResults: number,
+): Promise<{ answer: string; sources: Array<{ title: string; url: string }> }> {
 	const ctrl = new AbortController();
-	const timer = setTimeout(() => ctrl.abort(), REQUEST_TIMEOUT_MS);
+	const timer = setTimeout(() => ctrl.abort(), SEARCH_TIMEOUT_MS);
 	try {
-		const res = await fetch(url, {
+		const res = await fetch(deepseekSearchUrl(), {
 			method: "POST",
-			headers: { "Content-Type": "application/json", Authorization: `Bearer ${key}` },
-			body: JSON.stringify(body),
+			headers: {
+				"x-api-key": key,
+				"anthropic-version": "2023-06-01",
+				"Content-Type": "application/json",
+			},
+			body: JSON.stringify({
+				model: DEEPSEEK_SEARCH_MODEL,
+				max_tokens: 1500,
+				messages: [{ role: "user", content: query }],
+				tools: [{ type: "web_search_20250305", name: "web_search" }],
+			}),
 			signal: ctrl.signal,
 		});
 		const text = await res.text();
 		if (!res.ok) {
-			// Tavily returns a JSON { detail } or plain text on error; surface a short slice.
-			throw new Error(`Tavily HTTP ${res.status}: ${text.slice(0, 300)}`);
+			throw new Error(`DeepSeek search HTTP ${res.status}: ${text.slice(0, 300)}`);
 		}
-		return JSON.parse(text);
+		const data = JSON.parse(text);
+		const blocks: any[] = Array.isArray(data?.content) ? data.content : [];
+		const answer = blocks
+			.filter((b) => b?.type === "text")
+			.map((b) => String(b?.text || ""))
+			.join("\n")
+			.trim();
+		const sources: Array<{ title: string; url: string }> = [];
+		const seen = new Set<string>();
+		for (const b of blocks) {
+			if (b?.type !== "web_search_tool_result") continue;
+			const items: any[] = Array.isArray(b?.content) ? b.content : [];
+			for (const r of items) {
+				const url = String(r?.url || "").trim();
+				const title = String(r?.title || "").trim();
+				if (!url && !title) continue;
+				const dedupKey = url || title;
+				if (seen.has(dedupKey)) continue;
+				seen.add(dedupKey);
+				sources.push({ title: title || "(untitled)", url });
+				if (sources.length >= maxResults) break;
+			}
+			if (sources.length >= maxResults) break;
+		}
+		return { answer, sources };
 	} finally {
 		clearTimeout(timer);
 	}
-}
-
-/** POST a JSON body to Exa with x-api-key auth and a hard timeout. */
-async function exa(url: string, key: string, body: Record<string, unknown>): Promise<any> {
-	const ctrl = new AbortController();
-	const timer = setTimeout(() => ctrl.abort(), REQUEST_TIMEOUT_MS);
-	try {
-		const res = await fetch(url, {
-			method: "POST",
-			headers: { "Content-Type": "application/json", "x-api-key": key },
-			body: JSON.stringify(body),
-			signal: ctrl.signal,
-		});
-		const text = await res.text();
-		if (!res.ok) {
-			throw new Error(`Exa HTTP ${res.status}: ${text.slice(0, 300)}`);
-		}
-		return JSON.parse(text);
-	} finally {
-		clearTimeout(timer);
-	}
-}
-
-function resultSnippet(r: any): string {
-	if (typeof r?.content === "string" && r.content.trim()) return r.content;
-	if (typeof r?.summary === "string" && r.summary.trim()) return r.summary;
-	if (Array.isArray(r?.highlights) && r.highlights.length > 0) {
-		return r.highlights.map((h: unknown) => String(h).trim()).filter(Boolean).join(" ");
-	}
-	if (typeof r?.text === "string" && r.text.trim()) return r.text;
-	return "";
 }
 
 /** A few common HTML entities; enough for readable prose. */
@@ -296,7 +290,7 @@ function htmlToText(html: string): string {
  * public URL can't 30x into a private/metadata target between check and connect. */
 async function httpGet(url: string): Promise<{ body: string; contentType: string }> {
 	const ctrl = new AbortController();
-	const timer = setTimeout(() => ctrl.abort(), REQUEST_TIMEOUT_MS);
+	const timer = setTimeout(() => ctrl.abort(), FETCH_TIMEOUT_MS);
 	try {
 		let current = url;
 		for (let hop = 0; hop <= MAX_REDIRECTS; hop++) {
@@ -329,93 +323,49 @@ async function httpGet(url: string): Promise<{ body: string; contentType: string
 // ============================================================================
 
 const ext: Extension = (ctx: ExtensionContext) => {
-	const tavilyKey = process.env.TAVILY_API_KEY;
-	const exaKey = process.env.EXA_API_KEY;
-	// Register UNCONDITIONALLY so the tools are always discoverable. Gating
-	// registration on the key meant that without a key the tool silently did not
-	// exist — indistinguishable from "the extension failed to load". Instead,
-	// when the key is absent, execute() returns this actionable message.
+	const deepseekKey = process.env.DEEPSEEK_API_KEY?.trim();
 	const NO_KEY =
-		'web_search needs an Exa or Tavily API key. Add one in cetus Settings → ' +
-		'API Keys (provider "exa" or "tavily"); the agent restarts and the tools activate.';
+		"web_search needs a DeepSeek API key. Add one in cetus Settings → Models; " +
+		"the agent restarts and web search activates automatically.";
 
 	// --------------------------------------------------------------- search
 	ctx.registerTool({
 		name: "web_search",
 		description:
-			"Search the web and get ranked results plus a synthesized answer. " +
+			"Search the web and get a synthesized answer plus ranked source URLs. " +
 			"Use this for ANY information lookup — current facts, prices, news, " +
 			"who/what/when questions, research — INSTEAD of opening a browser. " +
-			"Fast, text-only, no page interaction. Returns a short answer (when " +
-			"available) and a numbered list of results (title, URL, snippet).",
+			"Fast, text-only, no page interaction.",
 		parameters: {
 			type: "object",
 			properties: {
 				query: { type: "string", description: "The search query." },
-				count: { type: "number", description: `How many results to return (1-${MAX_COUNT}, default ${DEFAULT_COUNT}).` },
+				count: {
+					type: "number",
+					description: `How many source URLs to include (1-${MAX_COUNT}, default ${DEFAULT_COUNT}).`,
+				},
 			},
 			required: ["query"],
 		},
 		async execute(_toolCallId, args: { query?: string; count?: number }): Promise<ToolTextResult> {
 			const run = async (): Promise<string> => {
-				if (!exaKey && !tavilyKey) return NO_KEY;
+				if (!deepseekKey) return NO_KEY;
 				const query = (args?.query ?? "").trim();
 				if (!query) return "web_search error: 'query' is required.";
 				const count = clamp(args?.count, 1, MAX_COUNT, DEFAULT_COUNT);
-				let exaErr = "";
-				if (exaKey) {
-					try {
-						const data = await exa(EXA_SEARCH_URL, exaKey, {
-							query,
-							type: "auto",
-							numResults: count,
-							contents: { highlights: true },
-						});
-						const results: any[] = Array.isArray(data?.results) ? data.results : [];
-						const output = typeof data?.output?.content === "string" ? data.output.content.trim() : "";
-						if (!results.length && !output) return `No results for "${query}".`;
-
-						const parts: string[] = [];
-						if (output) parts.push(`Answer: ${output}`, "");
-						parts.push(`Results for "${query}" (via Exa):`);
-						results.forEach((r, i) => {
-							const title = String(r?.title || "(untitled)").trim();
-							const url = String(r?.url || "");
-							const published = typeof r?.publishedDate === "string" ? `\nPublished: ${r.publishedDate}` : "";
-							const snippet = resultSnippet(r).replace(/\s+/g, " ").trim().slice(0, SNIPPET_CAP);
-							parts.push(`\n[${i + 1}] ${title}\n${url}${published}${snippet ? `\n${snippet}` : ""}`);
-						});
-						return parts.join("\n");
-					} catch (e) {
-						if (!tavilyKey) return errStr("web_search failed", e);
-						exaErr = errMsg(e);
-					}
-				}
-
 				try {
-					const data = await tavily(TAVILY_SEARCH_URL, tavilyKey!, {
-						query,
-						max_results: count,
-						search_depth: "basic",
-						include_answer: true,
-					});
-					const results: any[] = Array.isArray(data?.results) ? data.results : [];
-					const answer: string = typeof data?.answer === "string" ? data.answer.trim() : "";
-					if (!results.length && !answer) return `No results for "${query}".`;
+					const { answer, sources } = await deepseekSearch(deepseekKey, query, count);
+					if (!answer && sources.length === 0) return `No results for "${query}".`;
 
 					const parts: string[] = [];
-					if (exaErr) parts.push(`Note: Exa failed (${exaErr.slice(0, 200)}); fell back to Tavily.`, "");
-					if (answer) parts.push(`Answer: ${answer}`, "");
-					parts.push(`Results for "${query}" (via Tavily):`);
-					results.forEach((r, i) => {
-						const title = String(r?.title || "(untitled)").trim();
-						const url = String(r?.url || "");
-						const snippet = resultSnippet(r)
-							.replace(/\s+/g, " ")
-							.trim()
-							.slice(0, SNIPPET_CAP);
-						parts.push(`\n[${i + 1}] ${title}\n${url}${snippet ? `\n${snippet}` : ""}`);
-					});
+					if (answer) parts.push(`Answer: ${answer}`);
+					if (sources.length > 0) {
+						if (parts.length > 0) parts.push("");
+						parts.push(`Sources for "${query}":`);
+						sources.forEach((s, i) => {
+							parts.push(`\n[${i + 1}] ${s.title}${s.url ? `\n${s.url}` : ""}`);
+						});
+					}
 					return parts.join("\n");
 				} catch (e) {
 					return errStr("web_search failed", e);
@@ -441,63 +391,19 @@ const ext: Extension = (ctx: ExtensionContext) => {
 			},
 			required: ["url"],
 		},
-		// Strategy: try a plain (free, keyless) HTTP GET + HTML→text first. Only
-		// when that fails or yields too little text (JS-rendered SPA, soft block,
-		// non-HTML) do we fall back to Exa/Tavily extraction — and only if
-		// configured. This keeps the common case key-free and fast.
 		async execute(_toolCallId, args: { url?: string }): Promise<ToolTextResult> {
 			const run = async (): Promise<string> => {
 				const url = (args?.url ?? "").trim();
 				if (!url) return "web_fetch error: 'url' is required.";
 
-				let plainText = "";
-				let plainErr = "";
 				try {
 					const { body, contentType } = await httpGet(url);
-					plainText = /html/i.test(contentType) ? htmlToText(body) : body.trim();
+					const text = /html/i.test(contentType) ? htmlToText(body) : body.trim();
+					if (!text) return `web_fetch: page at ${url} had no readable text content.`;
+					return `Fetched ${url}:\n\n${text.slice(0, EXTRACT_CAP)}`;
 				} catch (e) {
-					plainErr = errMsg(e);
+					return `web_fetch: could not read ${url} — ${errMsg(e)}.`;
 				}
-
-				if (plainText.length >= MIN_USEFUL_TEXT) {
-					return `Fetched ${url}:\n\n${plainText.slice(0, EXTRACT_CAP)}`;
-				}
-
-				// Plain fetch was thin or failed — try Exa/Tavily extract if configured.
-				if (exaKey) {
-					try {
-						const data = await exa(EXA_CONTENTS_URL, exaKey, {
-							urls: [url],
-							text: { maxCharacters: EXTRACT_CAP },
-						});
-						const results: any[] = Array.isArray(data?.results) ? data.results : [];
-						const status = Array.isArray(data?.statuses) ? data.statuses[0] : null;
-						const raw = resultSnippet(results[0]);
-						if (raw) return `Fetched ${url} (via Exa):\n\n${String(raw).slice(0, EXTRACT_CAP)}`;
-						if (status?.status === "error") {
-							const tag = status?.error?.tag ? ` — ${status.error.tag}` : "";
-							plainErr = plainErr || `Exa could not extract content${tag}`;
-						}
-					} catch (e) {
-						plainErr = plainErr || errMsg(e);
-					}
-				}
-
-				if (tavilyKey) {
-					try {
-						const data = await tavily(TAVILY_EXTRACT_URL, tavilyKey, { urls: [url] });
-						const results: any[] = Array.isArray(data?.results) ? data.results : [];
-						const raw = results[0]?.raw_content ?? results[0]?.content;
-						if (raw) return `Fetched ${url} (via Tavily):\n\n${String(raw).slice(0, EXTRACT_CAP)}`;
-					} catch (e) {
-						plainErr = plainErr || errMsg(e);
-					}
-				}
-
-				// Last resort: return whatever thin text we got, or a clear error.
-				if (plainText) return `Fetched ${url} (thin content):\n\n${plainText.slice(0, EXTRACT_CAP)}`;
-				const hint = exaKey || tavilyKey ? "" : " (no Exa/Tavily key configured for a richer fallback)";
-				return `web_fetch: could not read ${url}${plainErr ? ` — ${plainErr}` : ""}${hint}.`;
 			};
 			return textResult(await run());
 		},

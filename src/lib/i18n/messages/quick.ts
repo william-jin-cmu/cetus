@@ -1,6 +1,6 @@
 import type { NamespaceMessages } from "./types";
 
-// Strings for the frameless quick launcher panel and the voice HUD.
+// Strings for the frameless quick launcher panel.
 export const quick = {
   en: {
     "launcher.placeholder": "Ask Cetus anything…",
@@ -26,14 +26,6 @@ export const quick = {
     "footer.openMain.hint": "Open Cetus after sending. When off, the launcher closes and the task runs in the background.",
     "footer.openMain.keepOpenHint": "Create more keeps the launcher open and tasks in the background. This preference applies when Create more is off.",
     "footer.started": "Started",
-    "dictation.failed": "Dictation failed · try again",
-    "dictation.targetChanged": "Input target changed",
-    "dictation.insertFailed": "Couldn’t insert text",
-    "dictation.rawFallback": "Original transcript used",
-    "dictation.copyResult": "Copy result",
-    "dictation.copied": "Copied",
-    "dictation.copyFailed": "Couldn’t copy · try again",
-    "dictation.dictionaryAdded": "Added {term} to your dictionary",
   },
   zh: {
     "launcher.placeholder": "向 Cetus 提问任何内容…",
@@ -57,14 +49,6 @@ export const quick = {
     "footer.openMain.hint": "发送后打开 Cetus。关闭时，启动器会收起，任务在后台运行。",
     "footer.openMain.keepOpenHint": "连续创建时保持启动器打开，任务在后台运行。关闭连续创建后，此设置恢复生效。",
     "footer.started": "已启动",
-    "dictation.failed": "语音输入失败，请重试",
-    "dictation.targetChanged": "输入位置已变化",
-    "dictation.insertFailed": "文字未能插入",
-    "dictation.rawFallback": "已使用识别原文",
-    "dictation.copyResult": "复制结果",
-    "dictation.copied": "已复制",
-    "dictation.copyFailed": "复制失败，请重试",
-    "dictation.dictionaryAdded": "已将 {term} 添加到词典",
   },
   ja: {
     "launcher.placeholder": "Cetus に何でも聞いてください…",
@@ -77,8 +61,6 @@ export const quick = {
     "footer.start": "開始",
     "footer.switch": "切り替え",
     "footer.dismiss": "閉じる",
-    "dictation.failed": "ディクテーションに失敗しました",
-    "dictation.dictionaryAdded": "{term} を辞書に追加しました",
   },
   ko: {
     "launcher.placeholder": "Cetus에게 무엇이든 물어보세요…",
@@ -91,8 +73,6 @@ export const quick = {
     "footer.start": "시작",
     "footer.switch": "전환",
     "footer.dismiss": "닫기",
-    "dictation.failed": "받아쓰기 실패",
-    "dictation.dictionaryAdded": "{term}을(를) 사전에 추가했습니다",
   },
   es: {
     "launcher.placeholder": "Pregúntale lo que sea a Cetus…",
@@ -105,8 +85,6 @@ export const quick = {
     "footer.start": "iniciar",
     "footer.switch": "cambiar",
     "footer.dismiss": "descartar",
-    "dictation.failed": "Error en el dictado",
-    "dictation.dictionaryAdded": "Se añadió {term} al diccionario",
   },
   pt: {
     "launcher.placeholder": "Pergunte qualquer coisa ao Cetus…",
@@ -119,8 +97,6 @@ export const quick = {
     "footer.start": "iniciar",
     "footer.switch": "alternar",
     "footer.dismiss": "dispensar",
-    "dictation.failed": "Falha no ditado",
-    "dictation.dictionaryAdded": "{term} foi adicionado ao dicionário",
   },
   fr: {
     "launcher.placeholder": "Demandez n'importe quoi à Cetus…",
@@ -133,8 +109,6 @@ export const quick = {
     "footer.start": "démarrer",
     "footer.switch": "changer",
     "footer.dismiss": "fermer",
-    "dictation.failed": "Échec de la dictée",
-    "dictation.dictionaryAdded": "{term} a été ajouté au dictionnaire",
   },
   de: {
     "launcher.placeholder": "Frag Cetus alles…",
@@ -147,8 +121,6 @@ export const quick = {
     "footer.start": "starten",
     "footer.switch": "wechseln",
     "footer.dismiss": "schließen",
-    "dictation.failed": "Diktat fehlgeschlagen",
-    "dictation.dictionaryAdded": "{term} wurde zum Wörterbuch hinzugefügt",
   },
   it: {
     "launcher.placeholder": "Chiedi qualsiasi cosa a Cetus…",
@@ -161,8 +133,6 @@ export const quick = {
     "footer.start": "avvia",
     "footer.switch": "cambia",
     "footer.dismiss": "chiudi",
-    "dictation.failed": "Dettatura non riuscita",
-    "dictation.dictionaryAdded": "{term} è stato aggiunto al dizionario",
   },
   ru: {
     "launcher.placeholder": "Спросите Cetus о чём угодно…",
@@ -175,7 +145,5 @@ export const quick = {
     "footer.start": "запустить",
     "footer.switch": "переключить",
     "footer.dismiss": "закрыть",
-    "dictation.failed": "Не удалось распознать речь",
-    "dictation.dictionaryAdded": "{term} добавлено в словарь",
   },
 } satisfies NamespaceMessages;

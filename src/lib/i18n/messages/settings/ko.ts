@@ -52,18 +52,12 @@ export const ko = {
   "general.keepAwake.label": "작업 중 Mac 깨어 있게 유지",
   "general.keepAwake.description":
     "에이전트 턴이나 회의 녹음이 진행되는 동안 시스템 잠자기를 막습니다. 화면은 평소처럼 꺼지고 잠기며, 덮개를 닫으면 여전히 잠자기 상태가 됩니다.",
-  "nav.api-keys": "API 키",
   "nav.memory": "메모리",
   "nav.skills": "스킬",
   "nav.slash-commands": "슬래시 명령",
   "nav.connectors": "MCP",
   "nav.launcher": "런처",
-  "nav.voice": "음성",
   "nav.screen": "화면 컨텍스트",
-  "notifications.event.meeting.label": "회의 기록",
-  "notifications.event.meeting.description":
-    "전사 시작 시와 회의록 완성 시 알립니다.",
-  "nav.meetings": "회의",
   "nav.agent-control": "컴퓨터 및 브라우저",
   "nav.appearance": "모양",
   "nav.notifications": "알림",
@@ -71,13 +65,6 @@ export const ko = {
   "nav.archived": "보관된 대화",
 
   "providers.deepseek": "DeepSeek",
-  "providers.exa": "Exa(웹 검색)",
-  "providers.tavily": "Tavily(웹 검색)",
-  "providers.doubao": "Doubao(음성)",
-  "providers.volcArk": "Volcano Ark(재작성)",
-  "apiKeys.title": "API 키",
-  "apiKeys.description":
-    "키는 OS 키체인에 저장됩니다. 저장하면 pi 하위 프로세스가 재시작되어 새 키가 즉시 적용됩니다.",
   "apiKeys.stored": "● 저장됨",
   "apiKeys.unsaved": "● 저장 안 됨",
   "apiKeys.replace": "교체",
@@ -158,56 +145,6 @@ export const ko = {
   "appearance.permaLayers.label": "부드러운 호버 렌더링",
   "appearance.permaLayers.description":
     "호버 페이드를 전용 합성 레이어에 유지하여 소수 배율에서 행이 흔들리지 않게 합니다. 그래픽 메모리를 추가로 사용하며, 비교를 위해 끌 수 있습니다.",
-
-  "voice.title": "음성 받아쓰기",
-  "voice.description":
-    "입력 대신 말하세요. 아래에서 인식 엔진을 선택한 다음 푸시 투 토크 키를 누른 채로 포커스된 앱에 받아쓰기하세요.",
-  "voice.macOnly": "음성 받아쓰기는 macOS에서만 사용할 수 있습니다.",
-  "voice.needPerms": "받아쓰기에는 마이크와 음성 인식 권한이 필요합니다.",
-  "voice.grantAccess": "권한 부여",
-  "voice.openSettings": "설정 열기",
-  "voice.permsGranted": "● 마이크 및 음성 인식 권한이 부여됨",
-  "voice.engine.label": "인식 엔진",
-  "voice.engine.doubaoDesc":
-    "Doubao(Volcano Engine) 실시간 스트리밍 — 가장 빠르고(약 90ms), 말하는 즉시 텍스트로 변환되며, 중영 혼용에 강하고 중국 본토에서도 작동합니다. Doubao API 키(X-Api-Key)가 필요합니다.",
-  "voice.engine.appleDesc":
-    "Apple 온디바이스 — 즉각적이고 오디오가 Mac을 떠나지 않지만, 중영 코드 전환에는 다소 약합니다.",
-  "voice.engine.opt.doubao": "Doubao(클라우드)",
-  "voice.engine.opt.apple": "Apple(온디바이스)",
-  "voice.gesture.rightOption": "오른쪽 ⌥",
-  "voice.gesture.fn": "fn(지구본)",
-  "voice.gesture.rightCmd": "오른쪽 ⌘",
-  "voice.enable.label": "시스템 전체 받아쓰기",
-  "voice.enable.description":
-    "어디서든 {gesture}를 누르고 있으면 받아쓰기되고, 놓으면 포커스된 앱에 텍스트가 삽입됩니다.",
-  "voice.needAccessibility":
-    "다른 앱에 입력하려면 손쉬운 사용 권한이 필요합니다(런처가 사용하는 것과 동일한 권한).",
-  "voice.triggerKey.label": "트리거 키",
-  "voice.triggerKey.holdDesc":
-    "이 보조키를 누르고 있는 동안 말합니다(놓으면 삽입). 두 번 누르면 핸즈프리로 전환되어 한 문장을 마칠 때마다 삽입됩니다 — 다시 두 번 누르면 중지됩니다. 오른쪽 키는 일반 단축키와 충돌하지 않습니다. 핸즈프리에는 Doubao 엔진이 필요합니다.",
-  "voice.triggerKey.opt.rightCmd": "오른쪽 ⌘",
-  "voice.triggerKey.opt.rightOption": "오른쪽 ⌥",
-  "voice.triggerKey.opt.fn": "fn",
-  "voice.triggerKey.opt.capsLock": "Caps Lock",
-  "voice.triggerKey.capsNote":
-    "선택하면 Cetus가 실행되는 동안 Caps Lock을 받아쓰기 전용으로 바꾸고, 종료 시 복원합니다.",
-  "voice.insert.label": "삽입 방식",
-  "voice.insert.description":
-    "‘입력’은 가상 키 입력을 보내고, ‘붙여넣기’는 클립보드 + ⌘V를 사용합니다(일부 앱에서 더 안정적이지만 클립보드를 잠시 대체합니다).",
-  "voice.insert.opt.type": "입력",
-  "voice.insert.opt.paste": "붙여넣기",
-  "voice.cleanup.label": "AI로 정리",
-  "voice.cleanup.description":
-    "삽입하기 전에 DeepSeek으로 군더더기 표현을 제거하고 문장 부호를 다듬습니다. DeepSeek API 키가 필요합니다. 푸시 투 토크에서만 사용 가능 — 핸즈프리는 각 문장을 실시간으로 삽입합니다.",
-  "voice.cleanup.modelLabel": "정리 모델",
-  "voice.cleanup.modelHint":
-    "리라이트에 사용할 Ark 모델 ID입니다. 비워 두면 기본 모델을 사용하며, 스냅숏이 중단되면 자동으로 이전 모델로 대체됩니다.",
-  "voice.history.label": "받아쓰기 기록 저장",
-  "voice.history.description":
-    "받아쓴 내용을 기록으로 남겨 사용자와 에이전트(recall_dictation 도구를 통해)가 나중에 참고할 수 있게 합니다. 기본값은 꺼짐입니다.",
-  "voice.history.empty":
-    "아직 받아쓴 내용이 없습니다 — 전사된 내용이 여기에 표시됩니다.",
-  "voice.history.clear": "기록 지우기({n})",
 
   "screen.title": "화면 컨텍스트",
   "screen.description":

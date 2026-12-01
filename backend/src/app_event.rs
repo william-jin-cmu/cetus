@@ -55,6 +55,9 @@ pub enum AppEvent {
     /// MCP servers changed out-of-band. The MCP settings page reloads the store
     /// when it sees this.
     McpUpdated,
+    /// Desktop sidebar workspaces changed. Remote surfaces refresh their
+    /// folder list when they see this.
+    WorkspacesUpdated,
     /// One browser/computer-use action executed for the frontend's agent-control
     /// card. The model never receives this; it is for the human watcher only.
     AgentStep {

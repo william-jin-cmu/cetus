@@ -6,7 +6,6 @@
   when signing with the harden flag (Developer ID / notarized release builds).
 
   - allow-jit / allow-unsigned-executable-memory: V8 JITs in every Electron process.
-  - audio-input:               meeting + voice dictation capture (mic TCC prompt still applies).
   - disable-library-validation: the main process dlopen()s the Rust backend addon
                                 (native/cetus.node) and other non-system libraries.
   The bun-compiled `pi` sidecar runs as a SEPARATE process with its own entitlements —
@@ -17,8 +16,6 @@
   <key>com.apple.security.cs.allow-jit</key>
   <true/>
   <key>com.apple.security.cs.allow-unsigned-executable-memory</key>
-  <true/>
-  <key>com.apple.security.device.audio-input</key>
   <true/>
   <key>com.apple.security.cs.disable-library-validation</key>
   <true/>

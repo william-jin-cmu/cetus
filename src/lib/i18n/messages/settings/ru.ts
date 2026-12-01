@@ -52,18 +52,12 @@ export const ru = {
   "general.keepAwake.label": "Не давать Mac засыпать во время работы",
   "general.keepAwake.description":
     "Блокирует переход в режим сна, пока выполняется ход агента или идёт запись встречи. Экран по-прежнему гаснет и блокируется; закрытие крышки по-прежнему переводит в сон.",
-  "nav.api-keys": "API-ключи",
   "nav.memory": "Память",
   "nav.skills": "Навыки",
   "nav.slash-commands": "Слэш-команды",
   "nav.connectors": "MCP",
   "nav.launcher": "Лаунчер",
-  "nav.voice": "Голос",
   "nav.screen": "Контекст экрана",
-  "notifications.event.meeting.label": "Запись встречи",
-  "notifications.event.meeting.description":
-    "Началась расшифровка, а после готов протокол.",
-  "nav.meetings": "Встречи",
   "nav.agent-control": "Компьютер и браузер",
   "nav.appearance": "Оформление",
   "nav.notifications": "Уведомления",
@@ -71,13 +65,6 @@ export const ru = {
   "nav.archived": "Архивные чаты",
 
   "providers.deepseek": "DeepSeek",
-  "providers.exa": "Exa (веб-поиск)",
-  "providers.tavily": "Tavily (веб-поиск)",
-  "providers.doubao": "Doubao (голос)",
-  "providers.volcArk": "Volcano Ark (перезапись)",
-  "apiKeys.title": "API-ключи",
-  "apiKeys.description":
-    "Ключи хранятся в связке ключей вашей ОС. При сохранении подпроцесс pi перезапускается, чтобы новые ключи вступили в силу немедленно.",
   "apiKeys.stored": "● сохранён",
   "apiKeys.unsaved": "● не сохранён",
   "apiKeys.replace": "Заменить",
@@ -160,54 +147,6 @@ export const ru = {
   "appearance.permaLayers.label": "Плавная отрисовка при наведении",
   "appearance.permaLayers.description":
     "Держит эффекты наведения на отдельных слоях композиции, чтобы строки не дёргались при дробном масштабе. Использует больше графической памяти; можно отключить для сравнения.",
-
-  "voice.title": "Голосовая диктовка",
-  "voice.description":
-    "Говорите вместо набора текста. Выберите движок распознавания ниже, затем удерживайте клавишу push-to-talk, чтобы диктовать в активное приложение.",
-  "voice.macOnly": "Голосовая диктовка доступна только в macOS.",
-  "voice.needPerms": "Диктовке нужен доступ к Микрофону и Распознаванию речи.",
-  "voice.grantAccess": "Предоставить доступ",
-  "voice.openSettings": "Открыть настройки",
-  "voice.permsGranted":
-    "● Доступ к Микрофону и Распознаванию речи предоставлен",
-  "voice.engine.label": "Движок распознавания",
-  "voice.engine.doubaoDesc":
-    "Doubao (Volcano Engine) потоковая передача в реальном времени — самый быстрый (~90 мс), текст вживую по мере речи, отлично справляется со смешанным китайским/английским, работает в материковом Китае. Нужен API-ключ Doubao (X-Api-Key).",
-  "voice.engine.appleDesc":
-    "Apple на устройстве — мгновенно, звук никогда не покидает ваш Mac, но слабее при переключении между китайским/английским.",
-  "voice.engine.opt.doubao": "Doubao (облако)",
-  "voice.engine.opt.apple": "Apple (на устройстве)",
-  "voice.gesture.rightOption": "Правый ⌥",
-  "voice.gesture.fn": "fn (Глобус)",
-  "voice.gesture.rightCmd": "Правый ⌘",
-  "voice.enable.label": "Диктовка во всей системе",
-  "voice.enable.description":
-    "Удерживайте {gesture} где угодно, чтобы диктовать; отпустите, чтобы вставить текст в активное приложение.",
-  "voice.needAccessibility":
-    "Для ввода в другие приложения нужен доступ к Универсальному доступу (то же разрешение, что и у лаунчера).",
-  "voice.triggerKey.label": "Клавиша-триггер",
-  "voice.triggerKey.holdDesc":
-    "Удерживайте этот модификатор, чтобы говорить (отпустите для вставки); дважды нажмите его для режима без рук, когда каждое предложение вставляется по мере завершения — дважды нажмите снова, чтобы остановить. Клавиши правой руки не конфликтуют с обычными сочетаниями. Режим без рук требует движка Doubao.",
-  "voice.triggerKey.opt.rightCmd": "Правый ⌘",
-  "voice.triggerKey.opt.rightOption": "Правый ⌥",
-  "voice.triggerKey.opt.fn": "fn",
-  "voice.triggerKey.opt.capsLock": "Caps Lock",
-  "voice.triggerKey.capsNote":
-    "Пока Cetus работает, он переназначает Caps Lock на диктовку и восстанавливает её при выходе.",
-  "voice.insert.label": "Вставлять с помощью",
-  "voice.insert.description":
-    "Набор отправляет синтетические нажатия клавиш; Вставка использует буфер обмена + ⌘V (надёжнее в некоторых приложениях, ненадолго заменяет ваш буфер обмена).",
-  "voice.insert.opt.type": "Набор",
-  "voice.insert.opt.paste": "Вставка",
-  "voice.cleanup.label": "Очистить с помощью ИИ",
-  "voice.cleanup.description":
-    "Используйте DeepSeek, чтобы удалить слова-паразиты и исправить пунктуацию перед вставкой. Требуется API-ключ DeepSeek. Только push-to-talk — режим без рук вставляет каждое предложение вживую.",
-  "voice.history.label": "Сохранять историю диктовки",
-  "voice.history.description":
-    "Ведите журнал того, что вы диктуете, чтобы вы — и агент (через инструмент recall_dictation) — могли к нему вернуться. По умолчанию выключено.",
-  "voice.history.empty":
-    "Пока ничего не продиктовано — ваши расшифровки появятся здесь.",
-  "voice.history.clear": "Очистить историю ({n})",
 
   "screen.title": "Контекст экрана",
   "screen.description":

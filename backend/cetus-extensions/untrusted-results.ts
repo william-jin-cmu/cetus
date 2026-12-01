@@ -47,7 +47,7 @@ interface ToolResultEvent {
 
 /** Tools whose output is third-party / externally-authored content. */
 const EXTERNAL_EXACT = new Set([
-	"web_search", // ranked web results + Tavily answer
+	"web_search", // ranked web results + synthesized answer
 	"web_fetch", // arbitrary fetched page text
 	"search_screen_history", // OCR of whatever was on screen
 	"mcp_call", // progressive-disclosure MCP bridge tool

@@ -15,7 +15,7 @@ use axum::{
     },
     http::{header, HeaderMap, HeaderValue, Response, StatusCode},
     response::{Html, IntoResponse, Redirect},
-    routing::{get, post},
+    routing::{get, patch, post},
     Json, Router,
 };
 use host::{AppHandle, Emitter, Listener, Manager, State};
@@ -23,7 +23,7 @@ use qrcode::{render::svg, QrCode};
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
 use std::{
-    collections::HashMap,
+    collections::{HashMap, HashSet},
     net::SocketAddr,
     process::Command,
     sync::{Arc, Mutex},
@@ -662,11 +662,22 @@ pub async fn get_remote_drafts(state: State<'_, AppState>) -> Result<Value, Stri
 /// hidden}). The phone groups chats the same way, so the webview pushes it
 /// whenever the order or the hidden set changes.
 #[host::command]
-pub async fn set_remote_sidebar(state: State<'_, AppState>, sidebar: Value) -> Result<(), String> {
+pub async fn set_remote_sidebar(
+    app: AppHandle,
+    state: State<'_, AppState>,
+    sidebar: Value,
+) -> Result<(), String> {
+    let serialized = sidebar.to_string();
+    let prev = state.store.get_setting(SIDEBAR_SETTING).ok().flatten();
+    if prev.as_deref() == Some(serialized.as_str()) {
+        return Ok(());
+    }
     state
         .store
-        .set_setting(SIDEBAR_SETTING, &sidebar.to_string())
-        .map_err(|e| e.to_string())
+        .set_setting(SIDEBAR_SETTING, &serialized)
+        .map_err(|e| e.to_string())?;
+    let _ = app.emit("app-event", crate::app_event::AppEvent::WorkspacesUpdated);
+    Ok(())
 }
 
 fn load_sidebar(state: &AppState) -> Value {
@@ -874,6 +885,10 @@ fn router(state: WebState) -> Router {
         .route("/pair", get(pair))
         .route("/api/status", get(api_status))
         .route("/api/events", get(events))
+        .route("/api/workspaces", get(list_workspaces))
+        .route("/api/automations", get(list_automations))
+        .route("/api/automations/:id", patch(update_automation))
+        .route("/api/automations/:id/run", post(run_automation))
         .route(
             "/api/conversations",
             get(list_conversations).post(new_conversation),
@@ -985,6 +1000,208 @@ async fn list_conversations(
         .map_err(json_error)
 }
 
+#[derive(Debug, Clone, Serialize, PartialEq, Eq)]
+#[serde(rename_all = "camelCase")]
+struct RemoteWorkspaceEntry {
+    dir: String,
+    name: String,
+    is_default: bool,
+    conversation_count: usize,
+    automation_count: usize,
+}
+
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+struct RemoteWorkspacesResponse {
+    default_workspace: String,
+    workspaces: Vec<RemoteWorkspaceEntry>,
+}
+
+fn normalize_workspace_dir<'a>(dir: &'a str, default_workspace: &'a str) -> &'a str {
+    let trimmed = dir.trim();
+    if trimmed.is_empty() {
+        default_workspace
+    } else {
+        trimmed
+    }
+}
+
+fn workspace_display_name(dir: &str) -> String {
+    if let Some(remote) = cetus_bridge::remote::parse_remote_workspace(dir) {
+        let leaf = remote
+            .path
+            .split('/')
+            .rfind(|part| !part.is_empty())
+            .unwrap_or("/");
+        return format!("{}:{leaf}", remote.target);
+    }
+    dir.split(['/', '\\'])
+        .rfind(|part| !part.is_empty())
+        .unwrap_or(dir)
+        .to_string()
+}
+
+fn collect_remote_workspaces(
+    default_workspace: &str,
+    recent: &[String],
+    hidden: &[String],
+    conversations: &[crate::store::Conversation],
+    automations: &[crate::automation::Automation],
+) -> RemoteWorkspacesResponse {
+    let default_ws = default_workspace.trim();
+    let mut hidden_set: HashSet<&str> = hidden.iter().map(|s| s.trim()).collect();
+    hidden_set.remove(default_ws);
+
+    // Folders that actively host scheduled tasks or automation-fired chats must
+    // stay visible on the phone even if they were never explicitly added on the
+    // phone or were removed from the Mac sidebar earlier.
+    let mut automation_backed: HashSet<&str> = HashSet::new();
+    for c in conversations {
+        if c.source_automation_id.is_some() {
+            automation_backed.insert(normalize_workspace_dir(&c.workspace_dir, default_ws));
+        }
+    }
+    for a in automations {
+        automation_backed.insert(normalize_workspace_dir(&a.workspace_dir, default_ws));
+    }
+
+    let mut conv_counts: HashMap<&str, usize> = HashMap::new();
+    for c in conversations {
+        *conv_counts
+            .entry(normalize_workspace_dir(&c.workspace_dir, default_ws))
+            .or_insert(0) += 1;
+    }
+    let mut auto_counts: HashMap<&str, usize> = HashMap::new();
+    for a in automations {
+        *auto_counts
+            .entry(normalize_workspace_dir(&a.workspace_dir, default_ws))
+            .or_insert(0) += 1;
+    }
+
+    let mut order: Vec<String> = Vec::new();
+    let mut seen: HashSet<String> = HashSet::new();
+    let mut push_if_visible = |dir: &str| {
+        let dir = dir.trim();
+        if dir.is_empty() {
+            return;
+        }
+        if hidden_set.contains(dir) && !automation_backed.contains(dir) {
+            return;
+        }
+        if seen.insert(dir.to_string()) {
+            order.push(dir.to_string());
+        }
+    };
+
+    push_if_visible(default_ws);
+    for dir in recent {
+        push_if_visible(dir);
+    }
+    for c in conversations {
+        push_if_visible(normalize_workspace_dir(&c.workspace_dir, default_ws));
+    }
+    for a in automations {
+        push_if_visible(normalize_workspace_dir(&a.workspace_dir, default_ws));
+    }
+
+    let workspaces = order
+        .into_iter()
+        .map(|dir| {
+            let is_default = dir == default_ws;
+            let conversation_count = conv_counts.get(dir.as_str()).copied().unwrap_or(0);
+            let automation_count = auto_counts.get(dir.as_str()).copied().unwrap_or(0);
+            let name = workspace_display_name(&dir);
+            RemoteWorkspaceEntry {
+                dir,
+                name,
+                is_default,
+                conversation_count,
+                automation_count,
+            }
+        })
+        .collect();
+
+    RemoteWorkspacesResponse {
+        default_workspace: default_ws.to_string(),
+        workspaces,
+    }
+}
+
+async fn list_workspaces(
+    AxumState(web): AxumState<WebState>,
+    headers: HeaderMap,
+) -> Result<Json<Value>, (StatusCode, Json<Value>)> {
+    require(&headers, &web)?;
+    let state = web.app.state::<AppState>();
+    let default_ws = state.default_workspace.to_string_lossy().to_string();
+    let sidebar = load_sidebar(&state);
+    let str_vec = |key: &str| -> Vec<String> {
+        sidebar[key]
+            .as_array()
+            .map(|arr| {
+                arr.iter()
+                    .filter_map(Value::as_str)
+                    .map(str::to_string)
+                    .collect()
+            })
+            .unwrap_or_default()
+    };
+    let recent = str_vec("dirs");
+    let hidden = str_vec("hidden");
+    let conversations = state
+        .store
+        .list(false)
+        .map_err(|e| json_error(e.to_string()))?;
+    let automations = state
+        .store
+        .list_automations()
+        .map_err(|e| json_error(e.to_string()))?;
+    let payload =
+        collect_remote_workspaces(&default_ws, &recent, &hidden, &conversations, &automations);
+    Ok(Json(json!(payload)))
+}
+
+async fn list_automations(
+    AxumState(web): AxumState<WebState>,
+    headers: HeaderMap,
+) -> Result<Json<Value>, (StatusCode, Json<Value>)> {
+    require(&headers, &web)?;
+    commands::list_automations(web.app.state())
+        .await
+        .map(|v| Json(json!(v)))
+        .map_err(json_error)
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct AutomationPatch {
+    enabled: bool,
+}
+
+async fn update_automation(
+    AxumState(web): AxumState<WebState>,
+    headers: HeaderMap,
+    Path(id): Path<String>,
+    Json(patch): Json<AutomationPatch>,
+) -> Result<Json<Value>, (StatusCode, Json<Value>)> {
+    require(&headers, &web)?;
+    crate::automation_api::set_enabled(&web.app, &id, patch.enabled)
+        .map(|v| Json(json!(v)))
+        .map_err(json_error)
+}
+
+async fn run_automation(
+    AxumState(web): AxumState<WebState>,
+    headers: HeaderMap,
+    Path(id): Path<String>,
+) -> Result<Json<Value>, (StatusCode, Json<Value>)> {
+    require(&headers, &web)?;
+    commands::run_automation_now(web.app.state(), id)
+        .await
+        .map(|v| Json(json!(v)))
+        .map_err(json_error)
+}
+
 #[derive(Deserialize)]
 #[serde(rename_all = "camelCase")]
 struct NewConversation {
@@ -997,8 +1214,12 @@ async fn new_conversation(
     Json(body): Json<NewConversation>,
 ) -> Result<Json<Value>, (StatusCode, Json<Value>)> {
     require(&headers, &web)?;
+    let workspace_dir = body
+        .workspace_dir
+        .map(|d| d.trim().to_string())
+        .filter(|d| !d.is_empty());
     let conversation =
-        commands::new_conversation(web.app.clone(), web.app.state(), body.workspace_dir, None)
+        commands::new_conversation(web.app.clone(), web.app.state(), workspace_dir, None)
             .await
             .map_err(json_error)?;
     if let Some(backend) = body.backend.filter(|b| b != "pi") {
@@ -2055,6 +2276,107 @@ mod tests {
             HeaderValue::from_static("cetus_remote=secret-too"),
         );
         assert!(!authorized(&headers, "secret"));
+    }
+
+    fn sample_conversation(
+        id: &str,
+        workspace_dir: &str,
+        source_automation_id: Option<&str>,
+    ) -> crate::store::Conversation {
+        crate::store::Conversation {
+            id: id.into(),
+            title: id.into(),
+            session_file: String::new(),
+            workspace_dir: workspace_dir.into(),
+            model: crate::model::ModelChoice::default(),
+            created_at: 1,
+            updated_at: 1,
+            archived_at: None,
+            unread_at: None,
+            pinned_at: None,
+            source_automation_id: source_automation_id.map(str::to_string),
+            parallel_group_id: None,
+            solution_index: None,
+            review_state: "none".into(),
+            backend: "pi".into(),
+            cli_model: String::new(),
+            cli_effort: String::new(),
+            run_state: "idle".into(),
+        }
+    }
+
+    fn sample_automation(id: &str, workspace_dir: &str) -> crate::automation::Automation {
+        crate::automation::Automation {
+            id: id.into(),
+            name: id.into(),
+            prompt: "ping".into(),
+            workspace_dir: workspace_dir.into(),
+            model: crate::model::ModelChoice::default(),
+            schedule: crate::automation::AutomationSchedule::Cron {
+                expr: "0 9 * * *".into(),
+            },
+            enabled: true,
+            created_at: 1,
+            updated_at: 1,
+            next_run_at: Some(2),
+            last_run_at: None,
+            last_conversation_id: None,
+            last_status: None,
+            last_error: None,
+            run_count: 0,
+            backend: "pi".into(),
+            cli_model: String::new(),
+            cli_effort: String::new(),
+        }
+    }
+
+    #[test]
+    fn workspaces_include_mac_recent_and_automation_only_cron_folder() {
+        let res = collect_remote_workspaces(
+            "/Users/me/cetus",
+            &["/Users/me/dev/app".into(), "/Users/me/hidden-plain".into()],
+            &[
+                "/Users/me/cetus".into(),
+                "/Users/me/hidden-plain".into(),
+                "/Users/me/cron".into(),
+                "/Users/me/hidden-auto-chat".into(),
+            ],
+            &[
+                sample_conversation("c1", "/Users/me/dev/other", None),
+                sample_conversation("c2", "/Users/me/hidden-plain", None),
+                sample_conversation("c3", "/Users/me/hidden-auto-chat", Some("a0")),
+            ],
+            &[
+                sample_automation("a1", "/Users/me/cron"),
+                sample_automation("a2", ""),
+            ],
+        );
+
+        let dirs: Vec<&str> = res.workspaces.iter().map(|w| w.dir.as_str()).collect();
+        assert_eq!(
+            dirs,
+            vec![
+                "/Users/me/cetus",
+                "/Users/me/dev/app",
+                "/Users/me/dev/other",
+                "/Users/me/hidden-auto-chat",
+                "/Users/me/cron",
+            ]
+        );
+        assert!(res.workspaces[0].is_default);
+        assert_eq!(res.workspaces[0].automation_count, 1);
+        assert_eq!(res.workspaces[4].name, "cron");
+        assert_eq!(res.workspaces[4].conversation_count, 0);
+        assert_eq!(res.workspaces[4].automation_count, 1);
+    }
+
+    #[test]
+    fn workspace_display_name_formats_local_and_ssh_paths() {
+        assert_eq!(workspace_display_name("/Users/me/cron/"), "cron");
+        assert_eq!(
+            workspace_display_name("ssh://devbox/home/me/project"),
+            "devbox:project"
+        );
     }
 }
 

@@ -1,70 +1,21 @@
-//! macOS keyboard synthesis: insert text into whatever app currently has focus.
-//!
-//! Used by global dictation to "type" the finished transcript into the
-//! foreground app (the HUD never takes key focus, so focus is still wherever the
-//! user was). Two strategies:
-//!
-//! * [`InsertMode::Type`] (default) — synthesize key events carrying the Unicode
-//!   string via `CGEventKeyboardSetUnicodeString`. Never touches the clipboard.
-//! * [`InsertMode::Paste`] — stash the text on the pasteboard (`pbcopy`),
-//!   synthesize ⌘V, then restore the previous clipboard text (`pbpaste`).
-//!   More robust in apps that ignore synthetic Unicode keystrokes (terminals,
-//!   some Electron apps), at the cost of briefly clobbering the clipboard.
-//!
-//! Both require the Accessibility trust the launcher gesture already needs.
-
-#[path = "voice_target.rs"]
-pub(crate) mod voice_target;
+//! macOS clipboard & keyboard synthesis helpers (`copy_selection_via_clipboard`,
+//! `clipboard_file_paths`).
+//! Requires the Accessibility trust the launcher gesture already needs.
 
 use std::ffi::c_void;
-use std::io::Write;
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum InsertMode {
-    Type,
-    Paste,
-}
-
-impl InsertMode {
-    pub fn from_str(s: &str) -> Self {
-        match s {
-            "paste" => InsertMode::Paste,
-            _ => InsertMode::Type,
-        }
-    }
-}
-
-// Post synthetic events at the *session* level (kCGSessionEventTap), not the HID
-// level (kCGHIDEventTap = 0). The HID level is where a `hidutil` UserKeyMapping
-// lives — and when Caps Lock is the voice trigger we install exactly such a remap
-// (Caps Lock → F18, see `caps_remap.rs`). Injecting our Unicode keystrokes at the
-// HID level then runs them through that active remapper, which silently drops
-// them, so the transcript reaches history (a separate path) but never lands in
-// any focused app. The session tap sits *above* the HID remap layer, so it's
-// immune to it and still delivers to the foreground app for every gesture.
+// Post synthetic events at the session level (kCGSessionEventTap).
 const SESSION_EVENT_TAP: u32 = 1;
 // kCGEventFlagMaskCommand.
 const FLAG_COMMAND: u64 = 0x0010_0000;
-// Virtual keycode for 'v' (ANSI keyboard).
-const KEYCODE_V: u16 = 0x09;
-// kCGEventSourceStatePrivate: a source whose modifier state is independent of the
-// hardware. We synthesize from this (rather than a NULL source) so that a *stuck*
-// modifier — notably AlphaShift / Caps Lock, which a Caps Lock→F18 `hidutil` remap
-// (see `caps_remap.rs`) can leave asserted because the key that would clear it is
-// gone — can't bleed into our keystrokes. A NULL source merges the live hardware
-// flags at post time; under that remap the type path was emitting keycode-0 events
-// carrying a stray AlphaShift, which the focused app drops instead of inserting.
-const EVENT_SOURCE_PRIVATE: i32 = -1;
 
 #[link(name = "CoreGraphics", kind = "framework")]
 extern "C" {
-    fn CGEventSourceCreate(state_id: i32) -> *const c_void;
     fn CGEventCreateKeyboardEvent(
         source: *const c_void,
         keycode: u16,
         keydown: bool,
     ) -> *const c_void;
-    fn CGEventKeyboardSetUnicodeString(event: *const c_void, length: usize, string: *const u16);
     fn CGEventSetFlags(event: *const c_void, flags: u64);
     fn CGEventPost(tap: u32, event: *const c_void);
 }
@@ -72,86 +23,6 @@ extern "C" {
 #[link(name = "CoreFoundation", kind = "framework")]
 extern "C" {
     fn CFRelease(cf: *const c_void);
-}
-
-/// Insert `text` into the focused app using the given strategy.
-pub fn insert_text(text: &str, mode: InsertMode) -> Result<(), String> {
-    if text.is_empty() {
-        return Ok(());
-    }
-    match mode {
-        InsertMode::Type => {
-            type_unicode(text);
-            Ok(())
-        }
-        InsertMode::Paste => paste_via_clipboard(text),
-    }
-}
-
-/// Type a Unicode string by posting key events that carry it directly. Chunked
-/// because a single event's Unicode payload is only reliable for short strings.
-fn type_unicode(text: &str) {
-    let utf16: Vec<u16> = text.encode_utf16().collect();
-    // Synthesize from a private source so a stuck hardware modifier (see
-    // EVENT_SOURCE_PRIVATE) can't ride along. Falls back to a NULL source if the
-    // source can't be created — still better than before thanks to the explicit
-    // flag clear in post_unicode_chunk.
-    let source = unsafe { CGEventSourceCreate(EVENT_SOURCE_PRIVATE) };
-    for chunk in utf16.chunks(16) {
-        post_unicode_chunk(source, chunk);
-        // A hair of pacing so fast apps don't drop events.
-        std::thread::sleep(std::time::Duration::from_millis(2));
-    }
-    if !source.is_null() {
-        unsafe { CFRelease(source) };
-    }
-}
-
-fn post_unicode_chunk(source: *const c_void, chunk: &[u16]) {
-    unsafe {
-        for down in [true, false] {
-            let event = CGEventCreateKeyboardEvent(source, 0, down);
-            if event.is_null() {
-                continue;
-            }
-            // Force flags to zero: strip any ambient/stuck modifier (notably the
-            // AlphaShift left asserted by a Caps Lock→F18 remap) so the app sees
-            // plain text rather than a modified keycode-0 chord it would drop.
-            CGEventSetFlags(event, 0);
-            CGEventKeyboardSetUnicodeString(event, chunk.len(), chunk.as_ptr());
-            CGEventPost(SESSION_EVENT_TAP, event);
-            CFRelease(event);
-        }
-    }
-}
-
-/// Put `text` on the clipboard, paste it with ⌘V, then restore the prior
-/// clipboard text. Best-effort restore — only plain text is preserved.
-fn paste_via_clipboard(text: &str) -> Result<(), String> {
-    let saved = pbpaste();
-    pbcopy(text)?;
-    synth_cmd_v();
-    // Let the target app actually perform the paste before we put the old
-    // clipboard back.
-    std::thread::sleep(std::time::Duration::from_millis(120));
-    if let Some(prev) = saved {
-        let _ = pbcopy(&prev);
-    }
-    Ok(())
-}
-
-fn synth_cmd_v() {
-    unsafe {
-        for down in [true, false] {
-            let event = CGEventCreateKeyboardEvent(std::ptr::null(), KEYCODE_V, down);
-            if event.is_null() {
-                continue;
-            }
-            CGEventSetFlags(event, FLAG_COMMAND);
-            CGEventPost(SESSION_EVENT_TAP, event);
-            CFRelease(event);
-        }
-    }
 }
 
 // Virtual keycode for 'c' (ANSI keyboard).
@@ -410,65 +281,5 @@ unsafe fn release_snapshot(
     for (ty, data) in saved {
         let _: () = msg_send![ty, release];
         let _: () = msg_send![data, release];
-    }
-}
-
-fn pbpaste() -> Option<String> {
-    let out = utf8_pasteboard_command("/usr/bin/pbpaste").output().ok()?;
-    if !out.status.success() {
-        return None;
-    }
-    Some(String::from_utf8_lossy(&out.stdout).to_string())
-}
-
-pub(crate) fn pbcopy(text: &str) -> Result<(), String> {
-    let mut command = utf8_pasteboard_command("/usr/bin/pbcopy");
-    let mut child = command
-        .stdin(std::process::Stdio::piped())
-        .spawn()
-        .map_err(|e| e.to_string())?;
-    if let Some(stdin) = child.stdin.as_mut() {
-        stdin
-            .write_all(text.as_bytes())
-            .map_err(|e| e.to_string())?;
-    }
-    let status = child.wait().map_err(|e| e.to_string())?;
-    if status.success() {
-        Ok(())
-    } else {
-        Err(format!("pbcopy exited with {status}"))
-    }
-}
-
-/// `pbcopy`/`pbpaste` infer their text encoding from the process locale. A
-/// Finder-launched GUI app commonly has no UTF-8 locale at all, which makes
-/// Chinese UTF-8 bytes land on the pasteboard as MacRoman mojibake (`Ê…Ã…`).
-/// Pin both commands to UTF-8 instead of inheriting that launch environment.
-fn utf8_pasteboard_command(program: &str) -> std::process::Command {
-    let mut command = std::process::Command::new(program);
-    command
-        .env("LANG", "en_US.UTF-8")
-        .env("LC_CTYPE", "en_US.UTF-8")
-        .env("LC_ALL", "en_US.UTF-8");
-    command
-}
-
-#[cfg(test)]
-mod tests {
-    use super::utf8_pasteboard_command;
-
-    #[test]
-    fn pasteboard_commands_force_utf8_even_under_gui_launch_environment() {
-        let command = utf8_pasteboard_command("/usr/bin/pbcopy");
-        let envs: std::collections::HashMap<_, _> = command
-            .get_envs()
-            .filter_map(|(key, value)| value.map(|value| (key, value)))
-            .collect();
-        for key in ["LANG", "LC_CTYPE", "LC_ALL"] {
-            assert_eq!(
-                envs.get(std::ffi::OsStr::new(key)).copied(),
-                Some(std::ffi::OsStr::new("en_US.UTF-8"))
-            );
-        }
     }
 }

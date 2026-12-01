@@ -1,4 +1,4 @@
-use super::{meeting, quick, window_geom, AppHandle, AppState, Manager};
+use super::{quick, window_geom, AppHandle, AppState, Manager};
 
 /// Where the main window sat before [`park_main`] tucked it warm off-screen
 /// (origin x, y + the style mask the park stripped to borderless); `None` when
@@ -105,7 +105,7 @@ pub(crate) fn request_quit(app: &AppHandle) {
     }
     let name = app.package_info().name.clone();
     let title = format!("Quit {name}?");
-    let body = "Running agent sessions and meeting captures will be interrupted.";
+    let body = "Running agent sessions will be interrupted.";
     #[cfg(target_os = "macos")]
     {
         let app2 = app.clone();
@@ -271,8 +271,7 @@ pub(super) fn toggle_main(app: &AppHandle) {
     }
 }
 
-/// (Re)register the app's global shortcuts: the summon hotkey passed in plus
-/// the meeting-capture toggle from its settings. Clears all previous bindings
+/// (Re)register the app's global summon shortcut. Clears all previous bindings
 /// first so a changed accelerator never leaves a stale registration behind. A
 /// malformed accelerator is logged and skipped rather than failing the whole
 /// settings save.
@@ -290,23 +289,6 @@ pub(crate) fn apply_summon_hotkey(app: &AppHandle, hotkey: &str) {
                 }
             }
             Err(e) => tracing::warn!("cetus: invalid summon hotkey {hk:?}: {e}"),
-        }
-    }
-
-    // Meeting-capture toggle. sync_toggle_hotkey also stashes the parsed
-    // shortcut so the plugin handler can route presses to the right action.
-    // Gated on the feature's master switch: the binding ships with a
-    // default, and an unregistered-but-bound hotkey must never be able to
-    // start the mic for a user who hasn't opted in.
-    let meeting_settings = meeting::load_settings(&app.state::<AppState>().store);
-    let meeting_hk = if meeting_settings.enabled {
-        meeting_settings.toggle_hotkey
-    } else {
-        String::new()
-    };
-    if let Some(sc) = meeting::sync_toggle_hotkey(&meeting_hk) {
-        if let Err(e) = gs.register(sc) {
-            tracing::warn!("cetus: failed to register meeting hotkey {meeting_hk:?}: {e}");
         }
     }
 }

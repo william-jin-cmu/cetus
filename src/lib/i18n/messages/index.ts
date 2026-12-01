@@ -7,7 +7,6 @@ import { board } from "./board";
 import { chat } from "./chat";
 import { commandPalette } from "./commandPalette";
 import { common } from "./common";
-import { meeting } from "./meeting";
 import { quick } from "./quick";
 import { screen } from "./screen";
 import { settings } from "./settings";
@@ -23,7 +22,6 @@ export const MESSAGES = {
   automation,
   screen,
   quick,
-  meeting,
 };
 
 export type Namespace = keyof typeof MESSAGES;

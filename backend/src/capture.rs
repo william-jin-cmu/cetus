@@ -387,26 +387,6 @@ fn capture_once(
     Some(hash)
 }
 
-/// One-shot capture + OCR of the primary monitor, independent of the rolling
-/// capture loop (works even while periodic capture is off). Used as a dictation
-/// context fallback when the focused field can't be read over AX (Electron and
-/// canvas-drawn UIs). Nothing is persisted: the frame lives in a temp file only
-/// long enough for the Vision helper to read it. Caller gates this on the
-/// voice screen-reading opt-in. Blocking (capture + OCR each cost hundreds of
-/// ms) — run inside `spawn_blocking`.
-pub fn ocr_screen_now(app_data: &Path) -> Option<String> {
-    let img = capture_primary()?;
-    let rgb = image::DynamicImage::ImageRgba8(downscale(&img, MAX_EDGE)).to_rgb8();
-    let path = std::env::temp_dir().join(format!("cetus-voice-ctx-{}.jpg", std::process::id()));
-    if let Err(e) = rgb.save(&path) {
-        tracing::debug!("voice context OCR: temp frame save failed: {e}");
-        return None;
-    }
-    let text = ocr::recognize(app_data, &path);
-    let _ = std::fs::remove_file(&path);
-    text.map(|t| t.trim().to_string()).filter(|t| !t.is_empty())
-}
-
 /// Whether the most recent `screencapture` run failed in the way a revoked
 /// Screen Recording grant fails. CGPreflightScreenCaptureAccess keeps
 /// returning true after macOS pauses a previously-approved grant (Sequoia+

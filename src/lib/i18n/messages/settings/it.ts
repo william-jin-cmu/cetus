@@ -53,18 +53,12 @@ export const it = {
   "general.keepAwake.label": "Mantieni il Mac attivo durante il lavoro",
   "general.keepAwake.description":
     "Impedisce lo stop del sistema mentre è in corso un turno dell'agente o una registrazione di riunione. Lo schermo si spegne e si blocca comunque; chiudere il coperchio mette comunque in stop.",
-  "nav.api-keys": "Chiavi API",
   "nav.memory": "Memoria",
   "nav.skills": "Competenze",
   "nav.slash-commands": "Comandi slash",
   "nav.connectors": "MCP",
   "nav.launcher": "Launcher",
-  "nav.voice": "Voce",
   "nav.screen": "Contesto schermo",
-  "notifications.event.meeting.label": "Registrazione riunione",
-  "notifications.event.meeting.description":
-    "La trascrizione è iniziata e dopo il verbale è pronto.",
-  "nav.meetings": "Riunioni",
   "nav.agent-control": "Computer e browser",
   "nav.appearance": "Aspetto",
   "nav.notifications": "Notifiche",
@@ -72,13 +66,6 @@ export const it = {
   "nav.archived": "Chat archiviate",
 
   "providers.deepseek": "DeepSeek",
-  "providers.exa": "Exa (ricerca web)",
-  "providers.tavily": "Tavily (ricerca web)",
-  "providers.doubao": "Doubao (voce)",
-  "providers.volcArk": "Volcano Ark (riscrittura)",
-  "apiKeys.title": "Chiavi API",
-  "apiKeys.description":
-    "Le chiavi sono memorizzate nel portachiavi del tuo sistema operativo. Il salvataggio riavvia il sottoprocesso pi affinché le nuove chiavi abbiano effetto immediato.",
   "apiKeys.stored": "● memorizzata",
   "apiKeys.unsaved": "● non salvata",
   "apiKeys.replace": "Sostituisci",
@@ -162,55 +149,6 @@ export const it = {
   "appearance.permaLayers.label": "Rendering fluido al passaggio del mouse",
   "appearance.permaLayers.description":
     "Mantiene le dissolvenze hover su livelli di composizione dedicati per evitare tremolii delle righe con zoom frazionario. Usa più memoria grafica; disattiva per confrontare.",
-
-  "voice.title": "Dettatura vocale",
-  "voice.description":
-    "Parla invece di scrivere. Scegli il motore di riconoscimento qui sotto, poi tieni premuto il tasto push-to-talk per dettare nell'app attiva.",
-  "voice.macOnly": "La dettatura vocale è disponibile solo su macOS.",
-  "voice.needPerms":
-    "La dettatura richiede l'accesso a Microfono e Riconoscimento vocale.",
-  "voice.grantAccess": "Concedi l'accesso",
-  "voice.openSettings": "Apri Impostazioni",
-  "voice.permsGranted":
-    "● Accesso a Microfono e Riconoscimento vocale concesso",
-  "voice.engine.label": "Motore di riconoscimento",
-  "voice.engine.doubaoDesc":
-    "Doubao (Volcano Engine) streaming in tempo reale — il più veloce (~90ms), testo dal vivo mentre parli, ottimo con cinese/inglese misti, funziona nella Cina continentale. Richiede una chiave API Doubao (X-Api-Key).",
-  "voice.engine.appleDesc":
-    "Apple sul dispositivo — istantaneo, l'audio non lascia mai il tuo Mac, ma più debole con l'alternanza cinese/inglese.",
-  "voice.engine.opt.doubao": "Doubao (cloud)",
-  "voice.engine.opt.apple": "Apple (sul dispositivo)",
-  "voice.gesture.rightOption": "⌥ destro",
-  "voice.gesture.fn": "fn (Globo)",
-  "voice.gesture.rightCmd": "⌘ destro",
-  "voice.enable.label": "Dettatura a livello di sistema",
-  "voice.enable.description":
-    "Tieni premuto {gesture} ovunque per dettare; rilascia per inserire il testo nell'app attiva.",
-  "voice.needAccessibility":
-    "Per digitare in altre app è necessario l'accesso all'Accessibilità (la stessa autorizzazione usata dal launcher).",
-  "voice.triggerKey.label": "Tasto di attivazione",
-  "voice.triggerKey.holdDesc":
-    "Tieni premuto questo modificatore per parlare (rilascia per inserire); toccalo due volte per la modalità a mani libere, dove ogni frase viene inserita appena la concludi — tocca di nuovo due volte per fermare. I tasti della mano destra evitano conflitti con le scorciatoie normali. La modalità a mani libere richiede il motore Doubao.",
-  "voice.triggerKey.opt.rightCmd": "⌘ destro",
-  "voice.triggerKey.opt.rightOption": "⌥ destro",
-  "voice.triggerKey.opt.fn": "fn",
-  "voice.triggerKey.opt.capsLock": "Bloc Maiusc",
-  "voice.triggerKey.capsNote":
-    "Cetus riassegna Bloc Maiusc alla dettatura mentre è in esecuzione e la ripristina alla chiusura.",
-  "voice.insert.label": "Inserisci con",
-  "voice.insert.description":
-    "Digita invia battiture sintetiche; Incolla usa gli appunti + ⌘V (più robusto in alcune app, sostituisce brevemente i tuoi appunti).",
-  "voice.insert.opt.type": "Digita",
-  "voice.insert.opt.paste": "Incolla",
-  "voice.cleanup.label": "Ripulisci con l'IA",
-  "voice.cleanup.description":
-    "Usa DeepSeek per rimuovere i riempitivi e correggere la punteggiatura prima di inserire. Richiede una chiave API DeepSeek. Solo push-to-talk — la modalità a mani libere inserisce ogni frase dal vivo.",
-  "voice.history.label": "Salva la cronologia della dettatura",
-  "voice.history.description":
-    "Conserva un registro di ciò che detti così che tu — e l'agente (tramite lo strumento recall_dictation) — possiate farvi riferimento. Disattivato per impostazione predefinita.",
-  "voice.history.empty":
-    "Niente dettato ancora — le tue trascrizioni appariranno qui.",
-  "voice.history.clear": "Cancella cronologia ({n})",
 
   "screen.title": "Contesto schermo",
   "screen.description":

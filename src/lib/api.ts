@@ -28,7 +28,6 @@ import type {
   MemoryEntry,
   MemoryPatch,
   MemoryState,
-  TranscriptState,
   ModelChoice,
   PiEvent,
   PiMessage,
@@ -44,8 +43,6 @@ import type {
   ReviewState,
   UpdateDownloadProgress,
   UpdateMeta,
-  VoiceInsertMode,
-  VoicePermissions,
   WorkspaceFileEntry,
   WorkspaceDirectoryListing,
   WorkspaceTextPreview,
@@ -126,59 +123,6 @@ export interface AmbientEntry {
   pageTitle: string | null;
   text: string;
   textHash: number | null;
-}
-
-// --- Meeting memory (ambient audio transcription) types --------------------
-
-export interface MeetingSettings {
-  enabled: boolean;
-  autoDetect: boolean;
-  systemAudio: boolean;
-  summarize: boolean;
-  /** Keep the raw audio (m4a per stream) next to the transcript. */
-  saveAudio: boolean;
-  /** auto = SeedASR when configured, otherwise Apple on-device. */
-  asrEngine: "auto" | "local";
-  retentionDays: number;
-  /** Global accelerator that starts/stops a manual session ("" = none). */
-  toggleHotkey: string;
-}
-
-export interface MeetingStatus {
-  recording: boolean;
-  startedTs: number | null;
-  auto: boolean;
-  appHint: string | null;
-  segments: number;
-  engine: "cloud" | "local" | "idle";
-  meetingId: string | null;
-}
-
-export interface Meeting {
-  id: string;
-  startedTs: number;
-  endedTs: number | null;
-  title: string | null;
-  summary: string | null;
-  appName: string | null;
-  segmentCount: number;
-}
-
-export interface MeetingSegment {
-  ts: number;
-  source: string;
-  text: string;
-}
-
-/** One live-caption line from the active meeting session. `partial` is a
- * whole-text replace of the in-flight hypothesis for `source`; `final` appends
- * a settled sentence and clears that source's partial. */
-export interface MeetingCaption {
-  meetingId: string;
-  source: "mic" | "system";
-  kind: "partial" | "final";
-  ts: number;
-  text: string;
 }
 
 export interface RemoteSettings {
@@ -606,15 +550,6 @@ export const api = {
   /** Delete every entry (the master switch is left untouched). */
   clearMemories: () => invoke<void>("clear_memories"),
 
-  // Dictation history (voice context) --------------------------------------
-  /** The dictation-history store: master switch + saved transcripts. */
-  listTranscripts: () => invoke<TranscriptState>("list_transcripts"),
-  /** Toggle whether dictations are recorded + agent-recallable. */
-  setTranscriptsEnabled: (enabled: boolean) =>
-    invoke<void>("set_transcripts_enabled", { enabled }),
-  /** Delete all saved transcripts (the master switch is left untouched). */
-  clearTranscripts: () => invoke<void>("clear_transcripts"),
-
   // Mirror the resolved UI locale into the backend so it can anchor the
   // conversation system prompt to a concrete reply language. Fire-and-forget.
   setUiLocale: (locale: string) => invoke<void>("set_ui_locale", { locale }),
@@ -782,15 +717,6 @@ export const api = {
   openFullDiskAccessSettings: () =>
     invoke<void>("open_full_disk_access_settings"),
 
-  // Voice dictation --------------------------------------------------------
-  voicePermissions: () => invoke<VoicePermissions>("voice_permissions"),
-  requestVoicePermissions: () =>
-    invoke<VoicePermissions>("request_voice_permissions"),
-  openMicrophoneSettings: () => invoke<void>("open_microphone_settings"),
-  /** Type text into the currently-focused app (global dictation). */
-  insertText: (text: string, mode?: VoiceInsertMode) =>
-    invoke<void>("insert_text", { text, mode: mode ?? null }),
-
   // Screen context (Rewind-like collection) --------------------------------
   getCaptureSettings: () => invoke<CaptureSettings>("get_capture_settings"),
   setCaptureSettings: (settings: CaptureSettings) =>
@@ -851,26 +777,6 @@ export const api = {
    *  the collector is off / the rolling window is empty. */
   ambientRecentSummary: () => invoke<string | null>("ambient_recent_summary"),
 
-  // Meeting memory (ambient audio transcription) ----------------------------
-  getMeetingSettings: () => invoke<MeetingSettings>("get_meeting_settings"),
-  setMeetingSettings: (settings: MeetingSettings) =>
-    invoke<void>("set_meeting_settings", { settings }),
-  meetingStatus: () => invoke<MeetingStatus>("meeting_status"),
-  meetingStart: () => invoke<void>("meeting_start"),
-  meetingStop: () => invoke<boolean>("meeting_stop"),
-  listMeetings: (limit?: number) =>
-    invoke<Meeting[]>("list_meetings", { limit: limit ?? null }),
-  deleteMeeting: (id: string) => invoke<void>("delete_meeting", { id }),
-  meetingAudioDir: (id: string) =>
-    invoke<string | null>("meeting_audio_dir", { id }),
-  meetingTranscript: (id: string) =>
-    invoke<MeetingSegment[]>("meeting_transcript", { id }),
-  meetingHudSetExpanded: (expanded: boolean) =>
-    invoke<void>("meeting_hud_set_expanded", { expanded }),
-  /** Cursor-over-pill test done backend-side in one AppKit coordinate space —
-   *  see `meeting_hud_cursor_inside` for why the JS cursor APIs can't. */
-  meetingHudCursorInside: () => invoke<boolean>("meeting_hud_cursor_inside"),
-
   // DEV-ONLY eval bridge (only registered when the `devtest` Cargo feature is on).
   testEval: (js: string, label?: string) =>
     invoke<void>("test_eval", { js, label: label ?? null }),
@@ -897,14 +803,6 @@ export async function onAppEvent(handler: (e: AppEvent) => void): Promise<Unlist
     local();
     remote();
   };
-}
-
-/** Live meeting captions (partial hypotheses + settled sentences), broadcast
- * by the meeting session for the pill HUD and the Settings transcript view. */
-export async function onMeetingCaption(
-  handler: (e: MeetingCaption) => void,
-): Promise<UnlistenFn> {
-  return listen<MeetingCaption>("meeting-caption", (e) => handler(e.payload));
 }
 
 /** Settings saves are broadcast by Rust to every webview so all runtime

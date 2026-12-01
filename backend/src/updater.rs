@@ -636,16 +636,6 @@ async fn busy_reason(app: &AppHandle) -> Option<&'static str> {
         return Some("an agent turn is running");
     }
     if app
-        .state::<crate::meeting::MeetingRuntime>()
-        .is_capturing()
-        .await
-    {
-        return Some("a meeting is being recorded");
-    }
-    if state.dictation.is_active().await {
-        return Some("dictation is active");
-    }
-    if app
         .state::<crate::terminal::TerminalRuntime>()
         .has_foreground_job()
     {

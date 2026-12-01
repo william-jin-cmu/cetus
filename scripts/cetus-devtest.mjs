@@ -30,7 +30,6 @@
 //   node scripts/cetus-devtest.mjs dom --op eval --js "document.querySelector('h1')?.textContent"
 //   node scripts/cetus-devtest.mjs ax --request '{"action":"tree","params":{}}'
 //   node scripts/cetus-devtest.mjs computerObserve --request '{"op":"dump","includeScreenshot":true}'
-//   node scripts/cetus-devtest.mjs voiceContext --ocr
 //   node scripts/cetus-devtest.mjs chromeHostSelfTest
 //   node scripts/cetus-devtest.mjs chromeStatus
 //   node scripts/cetus-devtest.mjs browserOpen --url about:blank
@@ -68,8 +67,6 @@ const OPS = new Set([
   "screenshot",
   "ax",
   "computerObserve",
-  "voiceContext",
-  "watchCorrection",
   "chromeHostSelfTest",
   "chromeStatus",
   "dom",

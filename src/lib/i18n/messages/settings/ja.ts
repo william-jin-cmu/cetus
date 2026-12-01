@@ -57,18 +57,12 @@ export const ja = {
   "general.keepAwake.label": "作業中は Mac をスリープさせない",
   "general.keepAwake.description":
     "エージェントのターンや会議の録音中はシステムのスリープを抑止します。ディスプレイは通常どおり消灯・ロックされ、蓋を閉じるとスリープします。",
-  "nav.api-keys": "API キー",
   "nav.memory": "メモリ",
   "nav.skills": "スキル",
   "nav.slash-commands": "スラッシュコマンド",
   "nav.connectors": "MCP",
   "nav.launcher": "ランチャー",
-  "nav.voice": "音声",
   "nav.screen": "画面コンテキスト",
-  "notifications.event.meeting.label": "ミーティング記録",
-  "notifications.event.meeting.description":
-    "文字起こしの開始時と、議事録の完成時に通知します。",
-  "nav.meetings": "ミーティング",
   "nav.agent-control": "コンピュータとブラウザ",
   "nav.appearance": "外観",
   "nav.notifications": "通知",
@@ -76,13 +70,6 @@ export const ja = {
   "nav.archived": "アーカイブ済みチャット",
 
   "providers.deepseek": "DeepSeek",
-  "providers.exa": "Exa（ウェブ検索）",
-  "providers.tavily": "Tavily（ウェブ検索）",
-  "providers.doubao": "Doubao（音声）",
-  "providers.volcArk": "Volcano Ark（書き換え）",
-  "apiKeys.title": "API キー",
-  "apiKeys.description":
-    "キーは OS のキーチェーンに保存されます。保存すると pi サブプロセスが再起動し、新しいキーがすぐに反映されます。",
   "apiKeys.stored": "● 保存済み",
   "apiKeys.unsaved": "● 未保存",
   "apiKeys.replace": "差し替え",
@@ -169,56 +156,6 @@ export const ja = {
   "appearance.permaLayers.label": "ホバー描画の平滑化",
   "appearance.permaLayers.description":
     "ホバーのフェードを専用の合成レイヤーに保持し、小数ズームでの行の揺れを防ぎます。グラフィックスメモリを余分に使用します。比較のためにオフにできます。",
-
-  "voice.title": "音声入力",
-  "voice.description":
-    "入力する代わりに話しかけます。下で認識エンジンを選び、プッシュトゥトークキーを押している間、フォーカス中のアプリに音声入力できます。",
-  "voice.macOnly": "音声入力は macOS でのみ利用できます。",
-  "voice.needPerms": "音声入力にはマイクと音声認識の権限が必要です。",
-  "voice.grantAccess": "権限を付与",
-  "voice.openSettings": "システム設定を開く",
-  "voice.permsGranted": "● マイクと音声認識の権限を付与済み",
-  "voice.engine.label": "認識エンジン",
-  "voice.engine.doubaoDesc":
-    "Doubao（Volcano Engine）リアルタイムストリーミング — 最速（約 90ms）、話すそばからテキスト化、中英混在に強く、中国本土でも動作します。Doubao の API キー（X-Api-Key）が必要です。",
-  "voice.engine.appleDesc":
-    "Apple オンデバイス — 即時で、音声が Mac の外に出ることはありませんが、中英の切り替えにはやや弱めです。",
-  "voice.engine.opt.doubao": "Doubao（クラウド）",
-  "voice.engine.opt.apple": "Apple（オンデバイス）",
-  "voice.gesture.rightOption": "右 ⌥",
-  "voice.gesture.fn": "fn（地球儀）",
-  "voice.gesture.rightCmd": "右 ⌘",
-  "voice.enable.label": "システム全体の音声入力",
-  "voice.enable.description":
-    "どこでも {gesture} を押している間に音声入力し、離すとフォーカス中のアプリにテキストが挿入されます。",
-  "voice.needAccessibility":
-    "他のアプリへの入力にはアクセシビリティ権限が必要です（ランチャーと同じ権限）。",
-  "voice.triggerKey.label": "トリガーキー",
-  "voice.triggerKey.holdDesc":
-    "この修飾キーを押している間は音声入力（離すと挿入）。ダブルタップでハンズフリーになり、一文ごとに挿入されます — もう一度ダブルタップで停止。右側のキーは通常のショートカットと競合しにくくなっています。ハンズフリーは Doubao エンジンが必要です。",
-  "voice.triggerKey.opt.rightCmd": "右 ⌘",
-  "voice.triggerKey.opt.rightOption": "右 ⌥",
-  "voice.triggerKey.opt.fn": "fn",
-  "voice.triggerKey.opt.capsLock": "Caps Lock",
-  "voice.triggerKey.capsNote":
-    "選択中、Cetus は起動している間 Caps Lock を音声入力に割り当て、終了時に元へ戻します。",
-  "voice.insert.label": "挿入方法",
-  "voice.insert.description":
-    "「入力」は擬似キーストロークを送信し、「貼り付け」はクリップボード + ⌘V を使います（一部のアプリでより確実ですが、クリップボードを一時的に置き換えます）。",
-  "voice.insert.opt.type": "入力",
-  "voice.insert.opt.paste": "貼り付け",
-  "voice.cleanup.label": "AI でクリーンアップ",
-  "voice.cleanup.description":
-    "挿入前に DeepSeek でフィラーを除去し、句読点を整えます。DeepSeek の API キーが必要です。プッシュトゥトークのみ — ハンズフリーは一文ごとにそのまま挿入します。",
-  "voice.cleanup.modelLabel": "クリーンアップモデル",
-  "voice.cleanup.modelHint":
-    "リライトに使う Ark モデル ID。空欄で内蔵のデフォルトを使用します。スナップショットが廃止された場合は自動的に前のモデルへフォールバックします。",
-  "voice.history.label": "音声入力の履歴を保存",
-  "voice.history.description":
-    "音声入力した内容を記録し、あなたとエージェント（recall_dictation ツール経由）が後から参照できるようにします。既定ではオフです。",
-  "voice.history.empty":
-    "まだ音声入力がありません — 文字起こしはここに表示されます。",
-  "voice.history.clear": "履歴を消去（{n}）",
 
   "screen.title": "画面コンテキスト",
   "screen.description":

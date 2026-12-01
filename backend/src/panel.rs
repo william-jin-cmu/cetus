@@ -73,10 +73,6 @@ extern "C" fn can_become_key_window(_this: &AnyObject, _cmd: Sel) -> Bool {
     Bool::YES
 }
 
-extern "C" fn cannot_become_key_window(_this: &AnyObject, _cmd: Sel) -> Bool {
-    Bool::NO
-}
-
 extern "C" fn can_become_main_window(_this: &AnyObject, _cmd: Sel) -> Bool {
     Bool::NO
 }
@@ -104,30 +100,6 @@ fn launcher_panel_class() -> *const AnyClass {
     }) as *const AnyClass
 }
 
-/// Register (once) an NSPanel subclass for the dictation HUD. Unlike the
-/// launcher, it must NEVER become key — focus has to stay in the app the user is
-/// dictating into so the injected keystrokes land there.
-#[allow(dead_code)]
-fn voice_hud_class() -> *const AnyClass {
-    static CLASS: OnceLock<usize> = OnceLock::new();
-    *CLASS.get_or_init(|| {
-        let superclass = AnyClass::get(c"NSPanel").expect("NSPanel runtime class");
-        let mut builder =
-            ClassBuilder::new(c"CetusVoiceHud", superclass).expect("register CetusVoiceHud class");
-        unsafe {
-            builder.add_method(
-                sel!(canBecomeKeyWindow),
-                cannot_become_key_window as extern "C" fn(_, _) -> _,
-            );
-            builder.add_method(
-                sel!(canBecomeMainWindow),
-                can_become_main_window as extern "C" fn(_, _) -> _,
-            );
-        }
-        builder.register() as *const AnyClass as usize
-    }) as *const AnyClass
-}
-
 /// Whether `obj` is an `NSPanel`. Electron's `type: 'panel'` windows are
 /// `ElectronNSPanel`, which is not, and already get the non-activating style
 /// from Electron; the panel-only setters below must not be sent to them.
@@ -138,47 +110,6 @@ unsafe fn is_panel(obj: &AnyObject) -> bool {
             yes.as_bool()
         }
         None => false,
-    }
-}
-
-/// Reclass the HUD window into a non-activating, never-key panel and apply its
-/// style / level / Spaces behavior. Call once after the window exists.
-pub fn configure_hud(ns_window: *mut c_void) {
-    if ns_window.is_null() {
-        return;
-    }
-    let obj = ns_window as *mut AnyObject;
-    unsafe {
-        // Electron creates these as `type: 'panel'` NSPanels already
-        // (focusable or not); reclassing its window would break Electron.
-        let window: &AnyObject = &*obj;
-        let behavior: usize = COLLECTION_BEHAVIOR;
-        let _: () = msg_send![window, setCollectionBehavior: behavior];
-        let level: isize = STATUS_WINDOW_LEVEL;
-        let _: () = msg_send![window, setLevel: level];
-        let _: () = msg_send![window, setHidesOnDeactivate: Bool::NO];
-        if is_panel(window) {
-            let mask: usize = msg_send![window, styleMask];
-            let mask = mask | STYLE_NONACTIVATING_PANEL;
-            let _: () = msg_send![window, setStyleMask: mask];
-            let _: () = msg_send![window, setFloatingPanel: Bool::YES];
-        }
-        // No window shadow: the HUD is a transparent window with one small
-        // capsule, so AppKit's rectangular drop shadow shows as a faint rounded
-        // outline + a line above the pill. The capsule draws its own CSS shadow.
-        let _: () = msg_send![window, setHasShadow: Bool::NO];
-        // Belt-and-braces: force a fully transparent, shadow-free backing so the
-        // ONLY thing ever on screen is the webview's CSS capsule — no window
-        // background, no frost, no cached drop shadow peeking out behind the
-        // (sometimes narrower) pill. A `transparent: true` window already sets
-        // these, but reclassing to the panel above can leave a stale opaque /
-        // shadowed surface on some macOS versions — this nails it shut.
-        let _: () = msg_send![window, setOpaque: Bool::NO];
-        if let Some(ns_color) = AnyClass::get(c"NSColor") {
-            let clear: *mut AnyObject = msg_send![ns_color, clearColor];
-            let _: () = msg_send![window, setBackgroundColor: clear];
-        }
-        let _: () = msg_send![window, invalidateShadow];
     }
 }
 
@@ -267,141 +198,6 @@ pub fn resize_keep_top_centered(ns_window: *mut c_void, width: f64, height: f64)
         };
         let _: () = msg_send![window, setFrame: rect, display: true];
     }
-}
-
-/// Park `ns_window` at the bottom-center of the screen that currently holds
-/// the mouse cursor — the dictation HUD's Wispr-style resting spot. Same
-/// AppKit-native screen lookup as `place_on_mouse_screen`: the host's
-/// `cursor_position()` reports physical pixels while
-/// `monitor_from_point()` expects AppKit points, so that pairing misresolves
-/// on scaled/secondary displays and the HUD lands on the primary monitor.
-pub fn bottom_center_on_mouse_screen(ns_window: *mut c_void) {
-    if ns_window.is_null() {
-        return;
-    }
-    let obj = ns_window as *mut AnyObject;
-    unsafe {
-        let Some(frame) = mouse_screen_frame() else {
-            return;
-        };
-        let window: &AnyObject = &*obj;
-        let win_frame: NSRect = msg_send![window, frame];
-        // Sit near the very bottom of the screen (just above a typical Dock).
-        let margin = 36.0;
-        let x = frame.origin.x + (frame.size.width - win_frame.size.width) / 2.0;
-        let y = frame.origin.y + margin;
-        let origin = NSPoint {
-            x: x.max(frame.origin.x),
-            y,
-        };
-        let _: () = msg_send![window, setFrameOrigin: origin];
-    }
-}
-
-/// Park `ns_window` at the top-center of the screen that currently holds the
-/// mouse cursor, just below the menu bar — the meeting pill's resting spot,
-/// mirroring where macOS puts its own screen-recording indicator.
-pub fn top_center_on_mouse_screen(ns_window: *mut c_void) {
-    if ns_window.is_null() {
-        return;
-    }
-    let obj = ns_window as *mut AnyObject;
-    unsafe {
-        let Some(visible) = mouse_screen_visible_frame() else {
-            return;
-        };
-        let window: &AnyObject = &*obj;
-        let win_frame: NSRect = msg_send![window, frame];
-        let margin = 6.0;
-        let x = visible.origin.x + (visible.size.width - win_frame.size.width) / 2.0;
-        let y = visible.origin.y + visible.size.height - win_frame.size.height - margin;
-        let origin = NSPoint {
-            x: x.max(visible.origin.x),
-            y,
-        };
-        let _: () = msg_send![window, setFrameOrigin: origin];
-    }
-}
-
-/// Resize `ns_window` to `width`×`height` points, keeping its top edge and
-/// horizontal center where they are — the meeting pill's hover-expand: the
-/// caption card grows downward while the capsule stays put under the cursor.
-/// Anchored to the window's own frame (not the mouse screen) so a pill the
-/// user dragged elsewhere expands in place.
-pub fn resize_keep_top_center(ns_window: *mut c_void, width: f64, height: f64) {
-    if ns_window.is_null() {
-        return;
-    }
-    let obj = ns_window as *mut AnyObject;
-    unsafe {
-        let window: &AnyObject = &*obj;
-        let frame: NSRect = msg_send![window, frame];
-        let center_x = frame.origin.x + frame.size.width / 2.0;
-        let top = frame.origin.y + frame.size.height;
-        let rect = NSRect {
-            origin: NSPoint {
-                x: center_x - width / 2.0,
-                y: top - height,
-            },
-            size: NSSize { width, height },
-        };
-        let _: () = msg_send![window, setFrame: rect, display: true];
-    }
-}
-
-/// Whether the global cursor is inside `ns_window`'s frame, padded by `slop`
-/// points on every side. Both `NSEvent.mouseLocation` and the window frame are
-/// AppKit global points (bottom-left origin), so the containment test needs no
-/// coordinate conversion — unlike pairing the host's `cursor_position()` (physical
-/// pixels) with window geometry, which misresolves on scaled/secondary
-/// displays (see `bottom_center_on_mouse_screen`).
-pub fn cursor_inside_window(ns_window: *mut c_void, slop: f64) -> bool {
-    if ns_window.is_null() {
-        return false;
-    }
-    let obj = ns_window as *mut AnyObject;
-    unsafe {
-        let Some(ns_event) = AnyClass::get(c"NSEvent") else {
-            return false;
-        };
-        let mouse: NSPoint = msg_send![ns_event, mouseLocation];
-        let window: &AnyObject = &*obj;
-        let f: NSRect = msg_send![window, frame];
-        mouse.x >= f.origin.x - slop
-            && mouse.x <= f.origin.x + f.size.width + slop
-            && mouse.y >= f.origin.y - slop
-            && mouse.y <= f.origin.y + f.size.height + slop
-    }
-}
-
-/// `visibleFrame` (excludes the menu bar and Dock) of the screen that currently
-/// holds the mouse cursor. Containment is tested against the full frame — the
-/// cursor can legitimately sit in the menu bar.
-unsafe fn mouse_screen_visible_frame() -> Option<NSRect> {
-    let ns_event = AnyClass::get(c"NSEvent")?;
-    let ns_screen = AnyClass::get(c"NSScreen")?;
-    let mouse: NSPoint = msg_send![ns_event, mouseLocation];
-    let screens: *mut AnyObject = msg_send![ns_screen, screens];
-    if screens.is_null() {
-        return None;
-    }
-    let count: usize = msg_send![screens, count];
-    for i in 0..count {
-        let screen: *mut AnyObject = msg_send![screens, objectAtIndex: i];
-        if screen.is_null() {
-            continue;
-        }
-        let f: NSRect = msg_send![screen, frame];
-        if mouse.x >= f.origin.x
-            && mouse.x < f.origin.x + f.size.width
-            && mouse.y >= f.origin.y
-            && mouse.y < f.origin.y + f.size.height
-        {
-            let v: NSRect = msg_send![screen, visibleFrame];
-            return Some(v);
-        }
-    }
-    None
 }
 
 /// Frame of the screen that currently holds the mouse cursor, in AppKit
@@ -748,21 +544,6 @@ pub fn hide_app() {
         }
         let null: *mut AnyObject = std::ptr::null_mut();
         let _: () = msg_send![app, hide: null];
-    }
-}
-
-/// Bring the HUD onto the current Space, floating above other apps, WITHOUT
-/// taking key focus (so the app being dictated into keeps it).
-pub fn present_inactive(ns_window: *mut c_void) {
-    if ns_window.is_null() {
-        return;
-    }
-    let obj = ns_window as *mut AnyObject;
-    unsafe {
-        let window: &AnyObject = &*obj;
-        let behavior: usize = COLLECTION_BEHAVIOR;
-        let _: () = msg_send![window, setCollectionBehavior: behavior];
-        let _: () = msg_send![window, orderFrontRegardless];
     }
 }
 

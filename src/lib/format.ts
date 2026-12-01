@@ -37,13 +37,6 @@ export function formatDateTimeMinute(ts: number): string {
   });
 }
 
-/** Elapsed `m:ss` since a start timestamp — the live recording clock shown in
- *  the meeting HUD and the Meetings settings section. */
-export function formatElapsed(startedTs: number): string {
-  const secs = Math.max(0, Math.floor((Date.now() - startedTs) / 1000));
-  return `${Math.floor(secs / 60)}:${(secs % 60).toString().padStart(2, "0")}`;
-}
-
 /** Compact byte size for the Resources panel: MB below 1 GB, GB above. */
 export function formatBytes(bytes: number): string {
   if (!Number.isFinite(bytes) || bytes <= 0) return "0 MB";

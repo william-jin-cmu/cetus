@@ -29,6 +29,11 @@ const icons = {
   archive: svg('<rect width="20" height="5" x="2" y="3" rx="1"/><path d="M4 8v11a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8"/><path d="M10 12h4"/>'),
   swap: svg('<path d="m16 3 4 4-4 4"/><path d="M20 7H4"/><path d="m8 21-4-4 4-4"/><path d="M4 17h16"/>'),
   close: svg('<path d="M18 6 6 18"/><path d="m6 6 12 12"/>'),
+  folder: svg('<path d="M20 20a2 2 0 0 0 2-2V8a2 2 0 0 0-2-2h-7.9a2 2 0 0 1-1.69-.9L9.6 3.9A2 2 0 0 0 7.93 3H4a2 2 0 0 0-2 2v13a2 2 0 0 0 2 2Z"/>'),
+  chat: svg('<path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z"/>'),
+  clock: svg('<circle cx="12" cy="12" r="10"/><polyline points="12 6 12 12 16 14"/>'),
+  plus: svg('<path d="M12 5v14"/><path d="M5 12h14"/>'),
+  play: svg('<polygon points="6 3 20 12 6 21 6 3"/>'),
 };
 const BACKENDS = [
   { id: "pi", label: "Cetus", cls: "" },
@@ -43,6 +48,10 @@ const BACKENDS = [
 const backendMeta = (id) => BACKENDS.find((b) => b.id === id) || BACKENDS[0];
 const S = {
   conversations: [],
+  workspaces: [],
+  defaultWorkspace: "",
+  automations: [],
+  collapsed: new Set(),
   current: null,
   messages: [],
   archived: false,
@@ -98,18 +107,132 @@ function shell(title = "Remote") {
   return `<div class="shell"><header class="topbar"><button class="icon back hidden" aria-label="返回">${icons.back}</button><img class="brand-mark" src="/remote-icon.svg" alt=""><h1>${esc(title)}</h1><span class="spacer"></span><span class="status live" aria-label="已连接"></span><button class="icon more hidden" aria-label="对话操作">${icons.more}</button></header><main class="body"></main></div>`;
 }
 async function loadList() {
-  const rows = await api("/conversations?archived=" + S.archived);
+  const [rows, wsData, autos] = await Promise.all([
+    api("/conversations?archived=" + S.archived),
+    api("/workspaces").catch(() => null),
+    api("/automations").catch(() => []),
+  ]);
   S.conversations = S.archived ? rows.filter((c) => c.archivedAt != null) : rows;
+  if (wsData) {
+    S.defaultWorkspace = wsData.defaultWorkspace || "";
+    S.workspaces = Array.isArray(wsData.workspaces) ? wsData.workspaces : [];
+  }
+  S.automations = Array.isArray(autos) ? autos : [];
   renderList();
+}
+function normDir(dir) {
+  const trimmed = String(dir ?? "").trim();
+  return trimmed || S.defaultWorkspace;
+}
+function folderName(dir) {
+  if (!dir || dir === S.defaultWorkspace) return "对话";
+  const ssh = dir.match(/^ssh:\/\/([^/]+)(\/.+)$/);
+  if (ssh) {
+    const parts = ssh[2].split("/").filter(Boolean);
+    return `${ssh[1]}:${parts.length ? parts[parts.length - 1] : "/"}`;
+  }
+  const scp = dir.match(/^([^/:\s]+@?[^/:\s]+):(.+)$/);
+  if (scp) {
+    const parts = scp[2].split("/").filter(Boolean);
+    return `${scp[1]}:${parts.length ? parts[parts.length - 1] : scp[2]}`;
+  }
+  const parts = dir.split(/[/\\]/).filter(Boolean);
+  return parts.length ? parts[parts.length - 1] : dir;
+}
+function describeSchedule(s) {
+  if (!s || typeof s !== "object") return "定时任务";
+  if (s.kind === "cron") return `cron ${s.expr || ""}`.trim();
+  if (s.kind === "interval") {
+    const m = Number(s.everyMinutes || 0);
+    if (m > 0 && m % 1440 === 0) return `每 ${m / 1440} 天`;
+    if (m > 0 && m % 60 === 0) return `每 ${m / 60} 小时`;
+    return `每 ${m} 分钟`;
+  }
+  if (s.kind === "daily") {
+    const days = Array.isArray(s.weekdays) ? s.weekdays : [];
+    const names = ["周日", "周一", "周二", "周三", "周四", "周五", "周六"];
+    const prefix = days.length ? days.map((d) => names[d] || d).join("、") : "每天";
+    return `${prefix} ${s.time || ""}`.trim();
+  }
+  if (s.kind === "once" && s.atMs) {
+    return new Date(s.atMs).toLocaleString("zh-CN", {
+      month: "numeric",
+      day: "numeric",
+      hour: "2-digit",
+      minute: "2-digit",
+    });
+  }
+  return "定时任务";
+}
+function buildFolderGroups() {
+  const order = [];
+  const map = new Map();
+  const ensure = (dir, meta = null) => {
+    const key = normDir(dir);
+    if (!key) return null;
+    if (!map.has(key)) {
+      const isDefault = key === S.defaultWorkspace || Boolean(meta?.isDefault);
+      const entry = {
+        dir: key,
+        label: isDefault ? "对话" : meta?.name || folderName(key),
+        isDefault,
+        conversations: [],
+        automations: [],
+      };
+      map.set(key, entry);
+      order.push(entry);
+    }
+    return map.get(key);
+  };
+  if (S.archived) {
+    const knownOrder = new Map(S.workspaces.map((w, i) => [w.dir, i]));
+    const dirs = [...new Set(S.conversations.map((c) => normDir(c.workspaceDir)))];
+    dirs.sort((a, b) => {
+      const ia = knownOrder.has(a) ? knownOrder.get(a) : 1e9;
+      const ib = knownOrder.has(b) ? knownOrder.get(b) : 1e9;
+      return ia - ib;
+    });
+    for (const dir of dirs) ensure(dir);
+    for (const c of S.conversations) ensure(c.workspaceDir)?.conversations.push(c);
+    return order;
+  }
+  for (const w of S.workspaces) ensure(w.dir, w);
+  for (const c of S.conversations) ensure(c.workspaceDir)?.conversations.push(c);
+  for (const a of S.automations) ensure(a.workspaceDir)?.automations.push(a);
+  return order;
 }
 function renderList() {
   S.current = null;
   $("#app").innerHTML = shell("Cetus");
   const body = $(".body");
-  body.innerHTML = `<div class="list-view"><div class="list-head"><h2>对话</h2><p>继续这台 Mac 上的 Cetus 会话</p></div><div class="filter"><button class="pill ${!S.archived ? "on" : ""}" data-filter="active">当前</button><button class="pill ${S.archived ? "on" : ""}" data-filter="archived">已归档</button></div><div class="conversations">${S.conversations.length ? S.conversations.map(row).join("") : '<div class="empty">这里还没有对话</div>'}</div></div>${S.archived ? "" : `<button class="fab" aria-label="新对话">${icons.compose}</button>`}`;
+  const groups = buildFolderGroups();
+  const content = groups.length
+    ? groups.map(folderGroupHtml).join("")
+    : '<div class="empty">这里还没有对话</div>';
+  body.innerHTML = `<div class="list-view"><div class="list-head"><h2>对话</h2><p>继续这台 Mac 上的 Cetus 会话与文件夹</p></div><div class="filter"><button class="pill ${!S.archived ? "on" : ""}" data-filter="active">当前</button><button class="pill ${S.archived ? "on" : ""}" data-filter="archived">已归档</button></div><div class="conversations">${content}</div></div>${S.archived ? "" : `<button class="fab" aria-label="新对话">${icons.compose}</button>`}`;
   document
     .querySelectorAll(".conversation")
     .forEach((b) => (b.onclick = () => openChat(b.dataset.id)));
+  document.querySelectorAll(".automation-row").forEach((b) => {
+    b.onclick = () => {
+      const a = S.automations.find((x) => x.id === b.dataset.automationId);
+      if (a) automationSheet(a);
+    };
+  });
+  document.querySelectorAll("[data-toggle-dir]").forEach((b) => {
+    b.onclick = () => {
+      const dir = b.dataset.toggleDir;
+      if (S.collapsed.has(dir)) S.collapsed.delete(dir);
+      else S.collapsed.add(dir);
+      renderList();
+    };
+  });
+  document.querySelectorAll("[data-new-dir]").forEach((b) => {
+    b.onclick = (e) => {
+      e.stopPropagation();
+      createChatInWorkspace(b.dataset.newDir);
+    };
+  });
   document.querySelectorAll("[data-filter]").forEach(
     (b) =>
       (b.onclick = async () => {
@@ -120,13 +243,81 @@ function renderList() {
   const fab = $(".fab");
   if (fab) fab.onclick = createChat;
 }
+function folderGroupHtml(g) {
+  const collapsed = S.collapsed.has(g.dir);
+  const parts = [];
+  if (g.conversations.length) parts.push(`${g.conversations.length}`);
+  if (!S.archived && g.automations.length) parts.push(`${g.automations.length} 定时`);
+  const count = parts.join(" · ");
+  const rows = [
+    ...g.conversations.map(row),
+    ...(!S.archived ? g.automations.map(automationRow) : []),
+  ].join("");
+  const empty = !rows ? '<div class="folder-empty">暂无对话</div>' : "";
+  return `<section class="folder-group ${collapsed ? "collapsed" : ""}"><div class="folder-head"><button class="folder-toggle" data-toggle-dir="${esc(g.dir)}" aria-expanded="${!collapsed}">${icons.chevron}<span class="folder-icon">${g.isDefault ? icons.chat : icons.folder}</span><span class="folder-name">${esc(g.label)}</span>${count ? `<span class="folder-count">${esc(count)}</span>` : ""}</button>${S.archived ? "" : `<button class="folder-new" data-new-dir="${esc(g.dir)}" aria-label="在 ${esc(g.label)} 新建对话">${icons.plus}</button>`}</div>${collapsed ? "" : `<div class="folder-items">${rows || empty}</div>`}</section>`;
+}
 function row(c) {
   const running = S.running.has(c.id);
   const m = backendMeta(c.backend || "pi");
   const badge = running
     ? '<span class="badge running"><span class="dot"></span>运行中</span>'
     : `<span class="badge ${m.cls || "pi"}"><span class="dot"></span>${esc(m.label)}</span>`;
-  return `<button class="conversation" data-id="${c.id}"><strong>${esc(c.title || "未命名对话")}</strong><span class="when">${relative(c.updatedAt)}</span><span class="row-meta">${badge}<small>${esc(shortPath(c.workspaceDir))}</small></span></button>`;
+  const autoTag = c.sourceAutomationId
+    ? '<span class="badge auto"><span class="dot"></span>定时任务</span>'
+    : "";
+  return `<button class="conversation" data-id="${c.id}"><strong>${esc(c.title || "未命名对话")}</strong><span class="when">${relative(c.updatedAt)}</span><span class="row-meta">${badge}${autoTag}</span></button>`;
+}
+function automationRow(a) {
+  const stateCls = a.enabled ? "on" : "off";
+  const statusText = a.enabled ? describeSchedule(a.schedule) : `已暂停 · ${describeSchedule(a.schedule)}`;
+  const meta = a.lastRunAt ? `上次 ${relative(a.lastRunAt)}` : "尚未运行";
+  return `<button class="automation-row" data-automation-id="${esc(a.id)}"><span class="auto-icon ${stateCls}">${icons.clock}</span><span class="auto-main"><strong>${esc(a.name || "未命名定时任务")}</strong><small>${esc(statusText)}</small></span><span class="when">${esc(meta)}</span></button>`;
+}
+function automationSheet(a) {
+  document.querySelector(".sheet-backdrop")?.remove();
+  const backdrop = document.createElement("div");
+  backdrop.className = "sheet-backdrop";
+  const label = folderName(normDir(a.workspaceDir));
+  const lastConv = a.lastConversationId
+    ? `<button class="opt" data-action="open"><span class="opt-icon">${icons.chat}</span><span class="opt-label">打开上次运行对话</span></button>`
+    : "";
+  backdrop.innerHTML = `<div class="sheet"><div class="grip"></div><div class="sheet-title">${esc(label)} · 定时任务</div><div class="sheet-summary"><strong>${esc(a.name || "未命名定时任务")}</strong><p>${esc(describeSchedule(a.schedule))}${a.enabled ? "" : "（已暂停）"}</p>${a.prompt ? `<pre>${esc(a.prompt.slice(0, 280))}${a.prompt.length > 280 ? "…" : ""}</pre>` : ""}</div>${lastConv}<button class="opt" data-action="run"><span class="opt-icon">${icons.play}</span><span class="opt-label">立即运行</span></button><button class="opt" data-action="toggle"><span class="opt-icon">${icons.clock}</span><span class="opt-label">${a.enabled ? "暂停定时任务" : "启用定时任务"}</span></button></div>`;
+  const close = () => backdrop.remove();
+  backdrop.onclick = (e) => {
+    if (e.target === backdrop) close();
+  };
+  const openBtn = backdrop.querySelector("[data-action=open]");
+  if (openBtn) {
+    openBtn.onclick = () => {
+      close();
+      openChat(a.lastConversationId);
+    };
+  }
+  backdrop.querySelector("[data-action=run]").onclick = async () => {
+    close();
+    try {
+      const conv = await api("/automations/" + a.id + "/run", { method: "POST" });
+      await loadList();
+      if (conv?.id) openChat(conv.id);
+    } catch (e) {
+      toast(e.message);
+    }
+  };
+  backdrop.querySelector("[data-action=toggle]").onclick = async () => {
+    close();
+    try {
+      const updated = await api("/automations/" + a.id, {
+        method: "PATCH",
+        body: JSON.stringify({ enabled: !a.enabled }),
+      });
+      upsertAutomation(updated);
+      renderList();
+      toast(updated.enabled ? "已启用定时任务" : "已暂停定时任务");
+    } catch (e) {
+      toast(e.message);
+    }
+  };
+  document.body.append(backdrop);
 }
 function shortPath(p = "") {
   const bits = p.split("/").filter(Boolean);
@@ -142,12 +333,14 @@ function relative(ts) {
         ? `${Math.floor(m / 60)} 小时前`
         : `${Math.floor(m / 1440)} 天前`;
 }
-function createChat() {
-  runtimeSheet("新对话使用的 Runtime", null, async (backend) => {
+function createChatInWorkspace(workspaceDir) {
+  const targetDir = workspaceDir || S.defaultWorkspace || undefined;
+  const label = targetDir ? folderName(targetDir) : "对话";
+  runtimeSheet(`在「${label}」新建对话`, null, async (backend) => {
     try {
       const c = await api("/conversations", {
         method: "POST",
-        body: JSON.stringify({ backend }),
+        body: JSON.stringify({ backend, workspaceDir: targetDir }),
       });
       await loadList();
       openChat(c.id);
@@ -155,6 +348,37 @@ function createChat() {
       toast(e.message);
     }
   });
+}
+function createChat() {
+  const groups = buildFolderGroups();
+  if (groups.length <= 1) {
+    createChatInWorkspace(groups[0]?.dir);
+    return;
+  }
+  workspaceSheet(groups, (dir) => createChatInWorkspace(dir));
+}
+function workspaceSheet(groups, onPick) {
+  document.querySelector(".sheet-backdrop")?.remove();
+  const backdrop = document.createElement("div");
+  backdrop.className = "sheet-backdrop";
+  backdrop.innerHTML = `<div class="sheet"><div class="grip"></div><div class="sheet-title">选择文件夹</div>${groups
+    .map(
+      (g) =>
+        `<button class="opt" data-dir="${esc(g.dir)}"><span class="opt-icon">${g.isDefault ? icons.chat : icons.folder}</span><span class="opt-label">${esc(g.label)}</span></button>`,
+    )
+    .join("")}</div>`;
+  const close = () => backdrop.remove();
+  backdrop.onclick = (e) => {
+    if (e.target === backdrop) close();
+  };
+  backdrop.querySelectorAll(".opt").forEach(
+    (b) =>
+      (b.onclick = () => {
+        close();
+        onPick(b.dataset.dir);
+      }),
+  );
+  document.body.append(backdrop);
 }
 /** A bottom action sheet for picking a runtime — reused for new chats and for
  *  switching an existing conversation's backend. */
@@ -460,15 +684,64 @@ function connect() {
   };
   ws.onopen = () => document.querySelector(".status")?.classList.add("live");
 }
+function upsertConversation(conv) {
+  if (!conv?.id) return;
+  const matchesFilter = S.archived ? conv.archivedAt != null : conv.archivedAt == null;
+  const i = S.conversations.findIndex((c) => c.id === conv.id);
+  if (!matchesFilter) {
+    if (i >= 0) S.conversations.splice(i, 1);
+  } else if (i >= 0) {
+    S.conversations[i] = conv;
+  } else {
+    S.conversations.unshift(conv);
+  }
+  S.conversations.sort((a, b) => (b.updatedAt || 0) - (a.updatedAt || 0));
+}
+function upsertAutomation(auto) {
+  if (!auto?.id) return;
+  const i = S.automations.findIndex((a) => a.id === auto.id);
+  if (i >= 0) S.automations[i] = auto;
+  else S.automations.unshift(auto);
+}
+async function refreshWorkspaces() {
+  const wsData = await api("/workspaces").catch(() => null);
+  if (!wsData) return;
+  S.defaultWorkspace = wsData.defaultWorkspace || "";
+  S.workspaces = Array.isArray(wsData.workspaces) ? wsData.workspaces : [];
+  if (!S.current) renderList();
+}
 function event(envelope) {
   const id = envelope.conversationId;
-  if (envelope.type === "conversation_updated") {
-    const i = S.conversations.findIndex(
-      (c) => c.id === envelope.conversation.id,
-    );
-    if (i >= 0) S.conversations[i] = envelope.conversation;
+  if (envelope.type === "conversation_updated" && envelope.conversation) {
+    upsertConversation(envelope.conversation);
     if (S.current?.id === envelope.conversation.id)
       S.current = envelope.conversation;
+    else if (!S.current) renderList();
+    return;
+  }
+  if (envelope.type === "conversation_deleted" && envelope.id) {
+    S.conversations = S.conversations.filter((c) => c.id !== envelope.id);
+    if (!S.current) renderList();
+    return;
+  }
+  if (envelope.type === "automation_updated" && envelope.automation) {
+    upsertAutomation(envelope.automation);
+    if (!S.current) renderList();
+    return;
+  }
+  if (envelope.type === "automation_deleted" && envelope.id) {
+    S.automations = S.automations.filter((a) => a.id !== envelope.id);
+    if (!S.current) renderList();
+    return;
+  }
+  if (envelope.type === "automation_fired") {
+    if (envelope.automation) upsertAutomation(envelope.automation);
+    if (envelope.conversation) upsertConversation(envelope.conversation);
+    if (!S.current) renderList();
+    return;
+  }
+  if (envelope.type === "workspaces_updated") {
+    refreshWorkspaces();
     return;
   }
   if (envelope.type !== "pi_event" || !id) return;

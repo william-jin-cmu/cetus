@@ -88,8 +88,6 @@ fn classify(name: &str) -> (&'static str, String) {
         ("agent", "Kimi CLI".to_string())
     } else if lower == "dsh" {
         ("agent", "Dsh".to_string())
-    } else if lower.contains("speech-helper") || lower.contains("spawn-disclaim") {
-        ("helper", "Speech helper".to_string())
     } else {
         ("other", name.to_string())
     }
@@ -482,8 +480,6 @@ mod tests {
         assert_eq!(classify("codex").0, "agent");
         assert_eq!(classify("pi").0, "engine");
         assert_eq!(classify("pi-aarch64-apple-darwin").0, "engine");
-        assert_eq!(classify("cetus-speech-helper-v6").0, "helper");
-        assert_eq!(classify("cetus-spawn-disclaim").0, "helper");
         assert_eq!(classify("node").0, "other");
     }
 

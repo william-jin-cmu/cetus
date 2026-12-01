@@ -150,14 +150,8 @@ const [appPath] = await packager({
   extendInfo: {
     LSMinimumSystemVersion: "13.0",
     ...(windows ? {} : { CFBundleIconName: glassIcon }),
-    NSMicrophoneUsageDescription:
-      "Cetus uses your microphone to transcribe speech to text for voice input.",
-    NSSpeechRecognitionUsageDescription:
-      "Cetus transcribes your speech on-device so you can dictate instead of type.",
     NSLocalNetworkUsageDescription:
       "Cetus connects directly to your other Macs on this network so their agents respond without going through the relay.",
-    NSAudioCaptureUsageDescription:
-      "Cetus transcribes the other meeting participants from your system audio. No audio is stored.",
   },
   // Signing is done by scripts/macos-sign.sh (nested pi binaries need their
   // own entitlements, which the packager's signer doesn't know about).

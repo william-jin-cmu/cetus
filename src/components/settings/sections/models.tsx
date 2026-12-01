@@ -7,7 +7,7 @@
 // a scrollable content pane. Opened from the sidebar, the command palette, or
 // ⌘, ; closed with Back or Esc.
 import { useCallback, useEffect, useState } from "react";
-import { Plus, Trash2 } from "lucide-react";
+import { Check, Copy, Plus, Trash2 } from "lucide-react";
 import { Input } from "@/components/ui/input";
 import { Button } from "@/components/ui/button";
 import { Label } from "@/components/ui/label";
@@ -30,7 +30,7 @@ import { REASONING_LEVELS } from "@/lib/types";
 import { SectionHeading } from "../settings-controls";
 
 // =============================================================================
-// Models (custom OpenAI-compatible providers)
+// Models (built-in DeepSeek + custom OpenAI-compatible providers)
 // =============================================================================
 
 /** Blank editor draft for a new provider. */
@@ -70,7 +70,15 @@ const THINKING_FORMATS: { id: string; label: string }[] = [
   { id: "together", label: "Together" },
 ];
 
-export function ModelsSection({ open }: { open: boolean }) {
+export function ModelsSection({
+  open,
+  storedProviders,
+  onSaved,
+}: {
+  open: boolean;
+  storedProviders: string[];
+  onSaved: () => void;
+}) {
   const { t } = useTranslation("settings");
   const { t: tc } = useTranslation("common");
   const [providers, setProviders] = useState<CustomProviderView[]>([]);
@@ -81,6 +89,15 @@ export function ModelsSection({ open }: { open: boolean }) {
   // undefined = untouched (keep the stored key); "" = clear; else replace.
   const [draftKey, setDraftKey] = useState<string | undefined>(undefined);
   const [editingHasKey, setEditingHasKey] = useState(false);
+
+  // Built-in DeepSeek key + optional custom endpoint.
+  const [dsMasked, setDsMasked] = useState<string | null>(null);
+  const [dsPending, setDsPending] = useState<string | null>(null);
+  const [dsBusy, setDsBusy] = useState(false);
+  const [dsCopied, setDsCopied] = useState(false);
+  const [dsUrl, setDsUrl] = useState("");
+  const [dsUrlSaved, setDsUrlSaved] = useState("");
+  const [dsUrlBusy, setDsUrlBusy] = useState(false);
 
   const load = useCallback(async () => {
     setError(null);
@@ -94,6 +111,89 @@ export function ModelsSection({ open }: { open: boolean }) {
   useEffect(() => {
     if (open) load();
   }, [open, load]);
+
+  useEffect(() => {
+    setDsPending(null);
+    api
+      .listApiKeysMasked()
+      .then((m) => setDsMasked(m.deepseek ?? null))
+      .catch((e) => setError(String(e)));
+  }, [storedProviders]);
+
+  useEffect(() => {
+    if (!open) return;
+    api
+      .getDeepseekBaseUrl()
+      .then((u) => {
+        setDsUrl(u);
+        setDsUrlSaved(u);
+      })
+      .catch(() => {});
+  }, [open]);
+
+  const dsStored = storedProviders.includes("deepseek") || dsMasked != null;
+  const dsEditing = dsPending != null;
+
+  async function copyDeepseekKey() {
+    setError(null);
+    try {
+      const key = await api.revealApiKey("deepseek");
+      if (!key) return;
+      await navigator.clipboard.writeText(key);
+      setDsCopied(true);
+      window.setTimeout(() => setDsCopied(false), 1500);
+    } catch (e) {
+      setError(String(e));
+    }
+  }
+
+  async function saveDeepseekKey() {
+    const v = dsPending?.trim() ?? "";
+    if (!v) return;
+    setDsBusy(true);
+    setError(null);
+    try {
+      await api.setApiKey("deepseek", v);
+      const next = await api.listApiKeysMasked().catch(() => null);
+      if (next) setDsMasked(next.deepseek ?? null);
+      setDsPending(null);
+      onSaved();
+    } catch (e) {
+      setError(String(e));
+    } finally {
+      setDsBusy(false);
+    }
+  }
+
+  async function removeDeepseekKey() {
+    setDsBusy(true);
+    setError(null);
+    try {
+      await api.deleteApiKey("deepseek");
+      setDsMasked(null);
+      setDsPending(null);
+      onSaved();
+    } catch (e) {
+      setError(String(e));
+    } finally {
+      setDsBusy(false);
+    }
+  }
+
+  async function saveDsUrl() {
+    setDsUrlBusy(true);
+    setError(null);
+    try {
+      const v = dsUrl.trim();
+      await api.setDeepseekBaseUrl(v);
+      setDsUrl(v);
+      setDsUrlSaved(v);
+    } catch (e) {
+      setError(String(e));
+    } finally {
+      setDsUrlBusy(false);
+    }
+  }
 
   function startAdd() {
     setDraft({ ...emptyProviderDraft(), models: [emptyModelDraft()] });
@@ -165,9 +265,163 @@ export function ModelsSection({ open }: { open: boolean }) {
         description={t("models.description")}
       />
 
-      {draft === null ? (
-        <>
-          <div className="mt-6 space-y-2">
+      {/* Built-in DeepSeek key + optional custom endpoint. */}
+      <div className="mt-6 space-y-5">
+        <div className="space-y-1.5">
+          <div className="flex items-center justify-between text-sm">
+            <label htmlFor="key-deepseek" className="font-medium">
+              {t("providers.deepseek")}
+              <span className="ml-2 text-xs text-muted-foreground">
+                DEEPSEEK_API_KEY
+              </span>
+            </label>
+            {dsStored && !dsEditing && (
+              <span className="text-xs text-success">
+                {t("apiKeys.stored")}
+              </span>
+            )}
+            {dsEditing && (
+              <span className="text-xs text-warning">
+                {t("apiKeys.unsaved")}
+              </span>
+            )}
+          </div>
+          <div className="flex gap-2">
+            {dsStored && !dsEditing ? (
+              <>
+                <div className="flex h-9 flex-1 items-center px-3 font-mono text-sm text-muted-foreground">
+                  {dsMasked ?? "•••"}
+                </div>
+                <Button
+                  size="sm"
+                  variant="outline"
+                  onClick={copyDeepseekKey}
+                  disabled={dsBusy}
+                  className="gap-1.5"
+                >
+                  {dsCopied ? (
+                    <>
+                      <Check className="size-3.5" />
+                      {tc("action.copied")}
+                    </>
+                  ) : (
+                    <>
+                      <Copy className="size-3.5" />
+                      {tc("action.copy")}
+                    </>
+                  )}
+                </Button>
+                <Button
+                  size="sm"
+                  variant="outline"
+                  onClick={() => setDsPending("")}
+                  disabled={dsBusy}
+                >
+                  {t("apiKeys.replace")}
+                </Button>
+                <Button
+                  size="sm"
+                  variant="outline"
+                  onClick={removeDeepseekKey}
+                  disabled={dsBusy}
+                >
+                  {tc("action.remove")}
+                </Button>
+              </>
+            ) : (
+              <>
+                <Input
+                  id="key-deepseek"
+                  type={dsStored ? "password" : "text"}
+                  placeholder="sk-…"
+                  value={dsPending ?? ""}
+                  autoFocus={dsEditing}
+                  onKeyDown={(e) => {
+                    if (e.key === "Enter" && (dsPending ?? "").trim()) {
+                      e.preventDefault();
+                      saveDeepseekKey();
+                    } else if (e.key === "Escape") {
+                      e.preventDefault();
+                      e.stopPropagation();
+                      setDsPending(null);
+                    }
+                  }}
+                  onChange={(e) => setDsPending(e.target.value)}
+                  disabled={dsBusy}
+                  className="font-mono"
+                />
+                {(dsPending ?? "").trim().length > 0 && (
+                  <Button size="sm" onClick={saveDeepseekKey} disabled={dsBusy}>
+                    {tc("action.save")}
+                  </Button>
+                )}
+                {dsStored && (
+                  <Button
+                    size="sm"
+                    variant="outline"
+                    onClick={() => setDsPending(null)}
+                    disabled={dsBusy}
+                  >
+                    {tc("action.cancel")}
+                  </Button>
+                )}
+              </>
+            )}
+          </div>
+          <p className="text-xs text-muted-foreground">
+            {t("models.deepseek.hint")}
+          </p>
+        </div>
+
+        <div className="space-y-1.5">
+          <div className="flex items-center justify-between text-sm">
+            <label htmlFor="deepseek-base-url" className="font-medium">
+              {t("apiKeys.deepseekUrl.label")}
+            </label>
+            {dsUrl.trim() !== dsUrlSaved && (
+              <span className="text-xs text-warning">
+                {t("apiKeys.unsaved")}
+              </span>
+            )}
+          </div>
+          <div className="flex gap-2">
+            <Input
+              id="deepseek-base-url"
+              type="text"
+              placeholder="https://api.deepseek.com"
+              value={dsUrl}
+              onKeyDown={(e) => {
+                if (e.key === "Enter" && dsUrl.trim() !== dsUrlSaved) {
+                  e.preventDefault();
+                  saveDsUrl();
+                }
+              }}
+              onChange={(e) => setDsUrl(e.target.value)}
+              disabled={dsUrlBusy}
+              className="font-mono"
+            />
+            {dsUrl.trim() !== dsUrlSaved && (
+              <Button size="sm" onClick={saveDsUrl} disabled={dsUrlBusy}>
+                {tc("action.save")}
+              </Button>
+            )}
+          </div>
+          <p className="text-xs text-muted-foreground">
+            {t("apiKeys.deepseekUrl.hint")}
+          </p>
+        </div>
+      </div>
+
+      {/* Custom OpenAI-compatible providers. */}
+      <div className="mt-8 border-t border-border pt-6">
+        <h3 className="text-sm font-semibold">{t("models.custom.title")}</h3>
+        <p className="mt-1 text-xs text-muted-foreground">
+          {t("models.custom.description")}
+        </p>
+
+        {draft === null ? (
+          <>
+            <div className="mt-4 space-y-2">
             {providers.length === 0 && (
               <p className="text-sm text-muted-foreground">
                 {t("models.empty")}
@@ -499,6 +753,7 @@ export function ModelsSection({ open }: { open: boolean }) {
           </div>
         </div>
       )}
+      </div>
 
       {error && <div className="mt-4 text-xs text-destructive">{error}</div>}
     </section>

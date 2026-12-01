@@ -29,20 +29,7 @@ const ACCOUNT: &str = "providers";
 
 /// Provider id (used as the JSON key + frontend identifier) → env var name
 /// that pi expects.
-pub const KNOWN_PROVIDERS: &[(&str, &str)] = &[
-    ("deepseek", "DEEPSEEK_API_KEY"),
-    // Powers the web-search extension's `web_search` / `web_fetch` tools.
-    // Exa is preferred when both Exa and Tavily keys are configured.
-    ("exa", "EXA_API_KEY"),
-    // Optional search/extract fallback for the same web-search extension.
-    ("tavily", "TAVILY_API_KEY"),
-    // Volcano Engine (Doubao) real-time streaming ASR — the voice-dictation
-    // engine (new-console `X-Api-Key`; see doubao.rs / voice.rs).
-    ("doubao", "DOUBAO_API_KEY"),
-    // Volcano Ark (火山方舟) LLM key — powers the fast dictation cleanup/rewrite
-    // pass (Doubao flash; see titling.rs). Distinct from the `doubao` speech key.
-    ("volc_ark", "ARK_API_KEY"),
-];
+pub const KNOWN_PROVIDERS: &[(&str, &str)] = &[("deepseek", "DEEPSEEK_API_KEY")];
 
 /// In-memory cache of the decrypted blob so we touch the keychain at most once
 /// per process launch. `None` until the first read.

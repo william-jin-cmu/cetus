@@ -52,18 +52,12 @@ export const fr = {
   "general.keepAwake.label": "Garder le Mac éveillé pendant le travail",
   "general.keepAwake.description":
     "Empêche la mise en veille tant qu'un tour d'agent ou un enregistrement de réunion est en cours. L'écran s'éteint et se verrouille toujours ; fermer le capot met toujours en veille.",
-  "nav.api-keys": "Clés API",
   "nav.memory": "Mémoire",
   "nav.skills": "Compétences",
   "nav.slash-commands": "Commandes slash",
   "nav.connectors": "MCP",
   "nav.launcher": "Lanceur",
-  "nav.voice": "Voix",
   "nav.screen": "Contexte d'écran",
-  "notifications.event.meeting.label": "Capture de réunion",
-  "notifications.event.meeting.description":
-    "La transcription a démarré, puis le compte rendu est prêt.",
-  "nav.meetings": "Réunions",
   "nav.agent-control": "Ordinateur et navigateur",
   "nav.appearance": "Apparence",
   "nav.notifications": "Notifications",
@@ -71,13 +65,6 @@ export const fr = {
   "nav.archived": "Conversations archivées",
 
   "providers.deepseek": "DeepSeek",
-  "providers.exa": "Exa (recherche web)",
-  "providers.tavily": "Tavily (recherche web)",
-  "providers.doubao": "Doubao (voix)",
-  "providers.volcArk": "Volcano Ark (réécriture)",
-  "apiKeys.title": "Clés API",
-  "apiKeys.description":
-    "Les clés sont stockées dans le trousseau de votre système d'exploitation. L'enregistrement redémarre le sous-processus pi pour que les nouvelles clés prennent effet immédiatement.",
   "apiKeys.stored": "● enregistrée",
   "apiKeys.unsaved": "● non enregistrée",
   "apiKeys.replace": "Remplacer",
@@ -161,55 +148,6 @@ export const fr = {
   "appearance.permaLayers.label": "Rendu fluide au survol",
   "appearance.permaLayers.description":
     "Conserve les fondus de survol sur des calques de composition dédiés pour éviter le tremblement des lignes en zoom fractionnaire. Utilise plus de mémoire graphique ; désactivez pour comparer.",
-
-  "voice.title": "Dictée vocale",
-  "voice.description":
-    "Parlez au lieu de taper. Choisissez le moteur de reconnaissance ci-dessous, puis maintenez la touche d'appui-pour-parler enfoncée pour dicter dans l'app active.",
-  "voice.macOnly": "La dictée vocale n'est disponible que sur macOS.",
-  "voice.needPerms":
-    "La dictée nécessite l'accès au Microphone et à la Reconnaissance vocale.",
-  "voice.grantAccess": "Accorder l'accès",
-  "voice.openSettings": "Ouvrir les Réglages",
-  "voice.permsGranted":
-    "● Accès au Microphone et à la Reconnaissance vocale accordé",
-  "voice.engine.label": "Moteur de reconnaissance",
-  "voice.engine.doubaoDesc":
-    "Doubao (Volcano Engine) en streaming en temps réel — le plus rapide (~90 ms), texte en direct pendant que vous parlez, excellent pour le mélange chinois/anglais, fonctionne en Chine continentale. Nécessite une clé API Doubao (X-Api-Key).",
-  "voice.engine.appleDesc":
-    "Apple sur l'appareil — instantané, l'audio ne quitte jamais votre Mac, mais plus faible pour l'alternance chinois/anglais.",
-  "voice.engine.opt.doubao": "Doubao (cloud)",
-  "voice.engine.opt.apple": "Apple (sur l'appareil)",
-  "voice.gesture.rightOption": "⌥ droite",
-  "voice.gesture.fn": "fn (Globe)",
-  "voice.gesture.rightCmd": "⌘ droite",
-  "voice.enable.label": "Dictée à l'échelle du système",
-  "voice.enable.description":
-    "Maintenez {gesture} enfoncée n'importe où pour dicter ; relâchez pour insérer le texte dans l'app active.",
-  "voice.needAccessibility":
-    "Taper dans d'autres apps nécessite l'accès à l'Accessibilité (la même autorisation que celle utilisée par le lanceur).",
-  "voice.triggerKey.label": "Touche de déclenchement",
-  "voice.triggerKey.holdDesc":
-    "Maintenez ce modificateur enfoncé pour parler (relâchez pour insérer) ; appuyez deux fois dessus pour le mode mains libres, où chaque phrase est insérée dès que vous la terminez — appuyez de nouveau deux fois pour arrêter. Les touches de droite évitent les conflits avec les raccourcis habituels. Le mode mains libres nécessite le moteur Doubao.",
-  "voice.triggerKey.opt.rightCmd": "⌘ droite",
-  "voice.triggerKey.opt.rightOption": "⌥ droite",
-  "voice.triggerKey.opt.fn": "fn",
-  "voice.triggerKey.opt.capsLock": "Verr. Maj",
-  "voice.triggerKey.capsNote":
-    "Cetus réaffecte Verr. Maj à la dictée pendant son exécution et la rétablit à la fermeture.",
-  "voice.insert.label": "Insérer avec",
-  "voice.insert.description":
-    "« Taper » envoie des frappes synthétiques ; « Coller » utilise le presse-papiers + ⌘V (plus robuste dans certaines apps, remplace brièvement votre presse-papiers).",
-  "voice.insert.opt.type": "Taper",
-  "voice.insert.opt.paste": "Coller",
-  "voice.cleanup.label": "Nettoyer avec l'IA",
-  "voice.cleanup.description":
-    "Utilisez DeepSeek pour supprimer les mots de remplissage et corriger la ponctuation avant l'insertion. Nécessite une clé API DeepSeek. Uniquement en appui-pour-parler — le mode mains libres insère chaque phrase en direct.",
-  "voice.history.label": "Enregistrer l'historique de dictée",
-  "voice.history.description":
-    "Conservez un journal de ce que vous dictez afin que vous — et l'agent (via l'outil recall_dictation) — puissiez le consulter plus tard. Désactivé par défaut.",
-  "voice.history.empty":
-    "Rien de dicté pour l'instant — vos transcriptions apparaîtront ici.",
-  "voice.history.clear": "Effacer l'historique ({n})",
 
   "screen.title": "Contexte d'écran",
   "screen.description":

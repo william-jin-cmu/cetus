@@ -2,10 +2,10 @@
 //!
 //! Two independent reasons, each behind its own user preference:
 //!
-//!  * **Work in flight** — an agent turn is running in some conversation, or a
-//!    meeting is being recorded. Scoped exactly like Codex's
-//!    `prevent_idle_sleep` and Claude Code's built-in `caffeinate`: held from
-//!    `agent_start` to `agent_end`, released the moment nothing is running.
+//!  * **Work in flight** — an agent turn is running in some conversation.
+//!    Scoped exactly like Codex's `prevent_idle_sleep` and Claude Code's
+//!    built-in `caffeinate`: held from `agent_start` to `agent_end`, released
+//!    the moment nothing is running.
 //!  * **Remote access** — the mobile companion is enabled. The phone needs this
 //!    Mac reachable at any hour, so the hold lasts as long as the toggle is on
 //!    (Codex app: "Keep this Mac awake").
@@ -25,17 +25,13 @@ use host::{AppHandle, Listener, Manager};
 
 use crate::AppState;
 
-/// Sentinel holder id for the meeting recorder (conversation ids are UUIDs, so
-/// it cannot collide).
-const WORK_HOLDER_MEETING: &str = "meeting";
-
 #[derive(Default)]
 struct Inner {
-    /// Preference: hold while an agent turn or a meeting is running.
+    /// Preference: hold while an agent turn is running.
     work_pref: bool,
     /// Preference: hold while the mobile companion is enabled.
     remote_pref: bool,
-    /// Conversation ids (and the meeting sentinel) with work in flight.
+    /// Conversation ids with work in flight.
     work: HashSet<String>,
     /// Whether the remote server is currently up.
     remote_active: bool,
@@ -78,7 +74,7 @@ fn with<R>(f: impl FnOnce(&mut Inner) -> R) -> R {
     out
 }
 
-/// User preference: keep the Mac awake while agent turns / meetings run.
+/// User preference: keep the Mac awake while agent turns run.
 pub fn set_work_pref(on: bool) {
     with(|s| s.work_pref = on);
 }
@@ -94,7 +90,7 @@ pub fn set_remote_active(on: bool) {
 }
 
 /// Something started that should keep the machine up (an agent turn keyed by
-/// conversation id, or the meeting recorder).
+/// conversation id).
 pub fn work_begin(id: &str) {
     with(|s| {
         s.work.insert(id.to_string());
@@ -106,14 +102,6 @@ pub fn work_end(id: &str) {
     with(|s| {
         s.work.remove(id);
     });
-}
-
-pub fn meeting_begin() {
-    work_begin(WORK_HOLDER_MEETING);
-}
-
-pub fn meeting_end() {
-    work_end(WORK_HOLDER_MEETING);
 }
 
 /// Load the preferences and start tracking agent turns off the app-event
