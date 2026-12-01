@@ -7,6 +7,10 @@
  */
 export function workspaceName(p: string): string {
   if (!p) return p;
+  // A folder on another paired Mac (`rh:<host>:<path>`): the host shows as a
+  // section header, so just the folder name here.
+  const remote = /^rh:[0-9a-f]{32}:(.*)$/s.exec(p);
+  if (remote) return workspaceName(remote[1]);
   const sshUrl = p.match(/^ssh:\/\/([^/]+)(\/.+)$/);
   if (sshUrl) {
     const host = sshUrl[1];

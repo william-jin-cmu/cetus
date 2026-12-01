@@ -74,6 +74,8 @@ import {
   threadWorkspaceOrder,
 } from "./workspace-grouping";
 import { visibleConversationIds } from "@/lib/collapsed-workspaces";
+import { isRemote, parseRemote, useRemoteHosts } from "@/lib/remote-hosts";
+import { hostCollapseKey, RemoteHostSection } from "./remote-host-section";
 import { ChatSlotHintsProvider, useChatSlotHints } from "./chat-slot-hints";
 import {
   WorkspaceFilterButton,
@@ -182,18 +184,30 @@ export const AppSidebar = memo(function AppSidebar({
     () => listedConversations(conversations, registry),
     [conversations, registry],
   );
+  // Paired Macs: their folders (in their own order) join the list after
+  // ours, so an empty folder over there can still start a chat.
+  const remoteHostList = useRemoteHosts((s) => s.hosts);
+  const remoteLayouts = useRemoteHosts((s) => s.layouts);
+  const allWorkspaceDirs = useMemo(() => {
+    const extra = remoteHostList.flatMap((h) => {
+      const layout = remoteLayouts[h.id];
+      if (!layout) return [];
+      return [layout.defaultWorkspace, ...layout.dirs].filter(Boolean);
+    });
+    return extra.length ? [...workspaceDirs, ...extra] : workspaceDirs;
+  }, [workspaceDirs, remoteHostList, remoteLayouts]);
   const groups = useMemo(
     () =>
       groupByWorkspace(
         listed,
-        workspaceDirs,
+        allWorkspaceDirs,
         hiddenWorkspaceDirs,
         defaultWorkspace,
         autoSortConversations,
       ),
     [
       listed,
-      workspaceDirs,
+      allWorkspaceDirs,
       hiddenWorkspaceDirs,
       defaultWorkspace,
       autoSortConversations,
@@ -225,9 +239,27 @@ export const AppSidebar = memo(function AppSidebar({
   const folderGroups = useMemo(
     () =>
       groups.filter(
-        (g) => g.dir !== defaultWorkspace && g.dir !== PINNED_GROUP_DIR,
+        (g) =>
+          g.dir !== defaultWorkspace &&
+          g.dir !== PINNED_GROUP_DIR &&
+          !isRemote(g.dir),
       ),
     [groups, defaultWorkspace],
+  );
+  // One block per paired Mac: its "Chat" section first, then its folders.
+  const remoteSections = useMemo(
+    () =>
+      remoteHostList.map((host) => {
+        const layout = remoteLayouts[host.id];
+        const own = groups.filter((g) => parseRemote(g.dir)?.hostId === host.id);
+        const def = own.find((g) => g.dir === layout?.defaultWorkspace);
+        return {
+          host,
+          defaultDir: layout?.defaultWorkspace ?? "",
+          groups: def ? [def, ...own.filter((g) => g !== def)] : own,
+        };
+      }),
+    [remoteHostList, remoteLayouts, groups],
   );
   // Same visual order the ⌘1…⌘9 handler walks (see use-home-state).
   const visibleChatIds = useMemo(
@@ -601,6 +633,45 @@ export const AppSidebar = memo(function AppSidebar({
                   />
                 ))}
               </SortableContext>
+              {remoteSections.map(({ host, defaultDir, groups: hostGroups }) => (
+                <RemoteHostSection
+                  key={host.id}
+                  host={host}
+                  collapsed={collapsedWorkspaceDirs.has(hostCollapseKey(host.id))}
+                  onToggleCollapse={toggleCollapsed}
+                >
+                  {hostGroups.map((g) => (
+                    <SidebarGroup key={g.dir} className="py-1">
+                      <WorkspaceGroupView
+                        group={g}
+                        label={
+                          g.dir === defaultDir
+                            ? t("workspace.default")
+                            : workspaceName(g.dir)
+                        }
+                        isDefault={g.dir === defaultDir}
+                        remote
+                        collapsed={collapsedWorkspaceDirs.has(g.dir)}
+                        onToggleCollapse={toggleCollapsed}
+                        expanded={expandedWorkspaceDirs.has(g.dir)}
+                        onToggleExpanded={onToggleWorkspaceExpanded}
+                        activeId={activeId}
+                        streamingIds={streamingIds}
+                        unreadCompletedIds={unreadCompletedIds}
+                        archiveShortcut={shortcutLabels.archiveChat}
+                        onNew={onNew}
+                        onSelect={onSelect}
+                        onArchive={onArchive}
+                        onTogglePin={onTogglePin}
+                        onRename={onRename}
+                        onRevealWorkspace={onRevealWorkspace}
+                        onArchiveWorkspaceChats={onArchiveWorkspaceChats}
+                        onRemoveWorkspace={onRemoveWorkspace}
+                      />
+                    </SidebarGroup>
+                  ))}
+                </RemoteHostSection>
+              ))}
               {typeof document !== "undefined" &&
                 createPortal(
                   <DragOverlay dropAnimation={null}>

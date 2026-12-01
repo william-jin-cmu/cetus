@@ -848,6 +848,9 @@ export interface Conversation {
   reviewState: ReviewState;
   /** Persisted turn lifecycle; "interrupted" drives the resume banner. */
   runState?: RunState;
+  /** Set on chats that live on another paired Mac (see lib/remote-hosts);
+   *  their `id` and `workspaceDir` are namespaced `rh:<hostId>:…`. */
+  hostId?: string;
 }
 
 // pi message types we actually render. AgentMessage in pi can carry many roles;

@@ -1,6 +1,12 @@
 "use client";
 import { invoke } from "@/lib/host/core";
 import { listen, type UnlistenFn } from "@/lib/host/event";
+import {
+  isRemote,
+  listenRemoteEvents,
+  remoteApi,
+  remoteUnsupported,
+} from "@/lib/remote-hosts";
 import type {
   AgentSettings,
   AppEvent,
@@ -190,6 +196,10 @@ export interface RemoteSettings {
   appPairingQrSvg: string;
   devices: RemoteDevice[];
   relay: { url: string; connected: boolean; error: string | null };
+  /** Direct connections from the local network (another Mac on the same
+   *  Wi-Fi skips the relay). */
+  lanEnabled: boolean;
+  lanUrls: string[];
 }
 
 export interface RemoteDevice {
@@ -202,79 +212,127 @@ export interface RemoteDevice {
 
 // --- Commands --------------------------------------------------------------
 
+/** File browsing isn't carried over to other Macs (yet). */
+const NO_LISTING: WorkspaceDirectoryListing = { entries: [], truncated: false, isRemote: true };
+
 export const api = {
   webviewHeartbeat: (sequence: number) =>
     invoke<number>("webview_heartbeat", { sequence }),
   wakeMainWebview: () => invoke<void>("wake_main_webview"),
-  listConversations: (includeArchived = false) =>
-    invoke<Conversation[]>("list_conversations", { includeArchived }),
+  /** This Mac's chats plus every paired Mac's (see lib/remote-hosts). */
+  listConversations: async (includeArchived = false) => {
+    const [local, remote] = await Promise.all([
+      invoke<Conversation[]>("list_conversations", { includeArchived }),
+      remoteApi.listAll(includeArchived).catch(() => [] as Conversation[]),
+    ]);
+    return remote.length ? [...local, ...remote] : local;
+  },
   newConversation: (workspaceDir?: string, model?: ModelChoice) =>
-    invoke<Conversation>("new_conversation", {
-      workspaceDir: workspaceDir ?? null,
-      model: model ?? null,
-    }),
+    isRemote(workspaceDir)
+      ? remoteApi.create(workspaceDir!)
+      : invoke<Conversation>("new_conversation", {
+          workspaceDir: workspaceDir ?? null,
+          model: model ?? null,
+        }),
   forkConversation: (id: string, messageId?: string | null, messageIndex?: number | null) =>
-    invoke<{ conversation: Conversation; messages: PiMessage[] }>("fork_conversation", {
-      id,
-      messageId: messageId ?? null,
-      messageIndex: messageIndex ?? null,
-    }),
+    isRemote(id)
+      ? remoteUnsupported()
+      : invoke<{ conversation: Conversation; messages: PiMessage[] }>("fork_conversation", {
+          id,
+          messageId: messageId ?? null,
+          messageIndex: messageIndex ?? null,
+        }),
   switchConversation: (id: string) =>
-    invoke<{ conversation: Conversation; messages: PiMessage[] }>("switch_conversation", { id }),
+    isRemote(id)
+      ? remoteApi.open(id)
+      : invoke<{ conversation: Conversation; messages: PiMessage[] }>("switch_conversation", { id }),
   /** Opening prompt + latest reply per id, read from the transcript without
    *  switching to or spawning anything. */
-  conversationSummaries: (ids: string[]) =>
-    invoke<Record<string, { firstPrompt: string | null; lastReply: string | null }>>(
-      "conversation_summaries",
-      { ids },
-    ),
+  conversationSummaries: async (
+    ids: string[],
+  ): Promise<Record<string, { firstPrompt: string | null; lastReply: string | null }>> => {
+    const local = ids.filter((id) => !isRemote(id));
+    const remote = ids.filter(isRemote);
+    const [a, b] = await Promise.all([
+      local.length
+        ? invoke<Record<string, { firstPrompt: string | null; lastReply: string | null }>>(
+            "conversation_summaries",
+            { ids: local },
+          )
+        : {},
+      remote.length ? remoteApi.summaries(remote) : {},
+    ]);
+    return { ...a, ...b };
+  },
   setActiveConversation: (id: string | null) =>
-    invoke<void>("set_active_conversation", { id }),
+    isRemote(id)
+      ? invoke<void>("set_active_conversation", { id: null })
+      : invoke<void>("set_active_conversation", { id }),
   archiveConversation: (id: string, archive: boolean) =>
-    invoke<Conversation>("archive_conversation", { id, archive }),
+    isRemote(id)
+      ? remoteApi.update(id, { archived: archive })
+      : invoke<Conversation>("archive_conversation", { id, archive }),
   /** Persist the sidebar's unread dot so it survives a restart and auto-archive
    *  can skip chats whose finished run hasn't been read. */
   setConversationUnread: (id: string, unread: boolean) =>
-    invoke<void>("set_conversation_unread", { id, unread }),
+    isRemote(id)
+      ? remoteApi.update(id, { unread }).then(() => {})
+      : invoke<void>("set_conversation_unread", { id, unread }),
   /** Pin/unpin a chat within its workspace group — the sidebar sorts pinned
    *  chats first. Persisted so pins survive a restart. */
   setConversationPinned: (id: string, pinned: boolean) =>
-    invoke<void>("set_conversation_pinned", { id, pinned }),
+    isRemote(id)
+      ? remoteApi.update(id, { pinned }).then(() => {})
+      : invoke<void>("set_conversation_pinned", { id, pinned }),
   /** Set the human-in-the-loop review state; returns the updated row. */
   setReviewState: (id: string, state: ReviewState) =>
-    invoke<Conversation>("set_review_state", { id, stateValue: state }),
+    isRemote(id)
+      ? remoteApi.update(id, { reviewState: state })
+      : invoke<Conversation>("set_review_state", { id, stateValue: state }),
   /** Read a single conversation row (for the backend picker's current value). */
   getConversation: (id: string) =>
-    invoke<Conversation | null>("get_conversation", { id }),
+    isRemote(id)
+      ? remoteApi.get(id)
+      : invoke<Conversation | null>("get_conversation", { id }),
   /** Switch the coding-agent backend for a conversation:
    *  "pi" | "claude-code" | "codex". The next send_prompt routes accordingly. */
   setConversationBackend: (id: string, backend: string) =>
-    invoke<void>("set_conversation_backend", { id, backend }),
+    isRemote(id)
+      ? remoteApi.update(id, { backend }).then(() => {})
+      : invoke<void>("set_conversation_backend", { id, backend }),
   /** Set a CLI-backend conversation's model + reasoning-effort overrides
    *  (claude --model/--effort / codex -m + model_reasoning_effort); "" restores
    *  the CLI's own defaults. Applies from the next turn. */
   setConversationCliModel: (id: string, model: string, effort: string) =>
-    invoke<void>("set_conversation_cli_model", { id, model, effort }),
+    isRemote(id)
+      ? remoteApi.update(id, { cliModel: model, cliEffort: effort }).then(() => {})
+      : invoke<void>("set_conversation_cli_model", { id, model, effort }),
   getRemoteSettings: () => invoke<RemoteSettings>("get_remote_settings"),
   setRemoteEnabled: (enabled: boolean) =>
     invoke<RemoteSettings>("set_remote_enabled", { enabled }),
   setRemoteKeepAwake: (enabled: boolean) =>
     invoke<RemoteSettings>("set_remote_keep_awake", { enabled }),
   rotateRemoteAccess: () => invoke<RemoteSettings>("rotate_remote_access"),
+  setRemoteLanEnabled: (enabled: boolean) =>
+    invoke<RemoteSettings>("set_remote_lan_enabled", { enabled }),
   /** Forget a paired iPhone; its live session drops immediately. */
   revokeRemoteDevice: (id: string) =>
     invoke<RemoteSettings>("revoke_remote_device", { id }),
   /** Worktree path + branch of a CLI-backend conversation (null for pi
    *  conversations and non-git workspaces). */
   conversationWorktree: (id: string) =>
-    invoke<WorktreeInfo | null>("conversation_worktree", { id }),
+    isRemote(id)
+      ? Promise.resolve(null)
+      : invoke<WorktreeInfo | null>("conversation_worktree", { id }),
   /** Branch checked out in a local workspace; null for non-git/remote dirs. */
   workspaceGitBranch: (workspaceDir: string) =>
-    invoke<string | null>("workspace_git_branch", { workspaceDir }),
+    isRemote(workspaceDir)
+      ? Promise.resolve(null)
+      : invoke<string | null>("workspace_git_branch", { workspaceDir }),
   /** A git workspace's own avatar: an icon file in the repo (path), else its
    *  GitHub owner's avatar (url); null for non-git/remote dirs. */
   workspaceRepoIcon: (workspaceDir: string) =>
-    invoke<{ path: string | null; url: string | null } | null>(
+    isRemote(workspaceDir) ? Promise.resolve(null) : invoke<{ path: string | null; url: string | null } | null>(
       "workspace_repo_icon",
       { workspaceDir },
     ),
@@ -294,46 +352,67 @@ export const api = {
     response: unknown,
     source?: "claude-code" | "codex" | "acp" | "dsh",
     installPluginId?: string,
-  ) => invoke<void>("cli_control_respond", {
+  ) => isRemote(id) ? remoteApi.control(id, requestId, response, source) : invoke<void>("cli_control_respond", {
     id,
     requestId,
     response,
     source: source ?? null,
     installPluginId: installPluginId ?? null,
   }),
-  deleteConversation: (id: string) => invoke<void>("delete_conversation", { id }),
+  deleteConversation: (id: string) =>
+    isRemote(id)
+      ? remoteApi.call(id, "conversations.delete").then(() => {})
+      : invoke<void>("delete_conversation", { id }),
   renameConversation: (id: string, title: string) =>
-    invoke<Conversation>("rename_conversation", { id, title }),
+    isRemote(id)
+      ? remoteApi.update(id, { title })
+      : invoke<Conversation>("rename_conversation", { id, title }),
   sendPrompt: (
     id: string,
     message: string,
     images?: { type: "image"; data: string; mimeType: string }[],
   ) =>
-    invoke<void>("send_prompt", {
+    isRemote(id) ? remoteApi.send(id, message, images) : invoke<void>("send_prompt", {
       id,
       message,
       images: images && images.length ? images : null,
     }),
-  compactConversation: (id: string) => invoke<void>("compact_conversation", { id }),
-  abort: (id: string) => invoke<void>("abort", { id }),
+  compactConversation: (id: string) =>
+    isRemote(id)
+      ? remoteApi.call(id, "conversations.compact").then(() => {})
+      : invoke<void>("compact_conversation", { id }),
+  abort: (id: string) =>
+    isRemote(id)
+      ? remoteApi.call(id, "conversations.abort").then(() => {})
+      : invoke<void>("abort", { id }),
   /** Dismiss a conversation's interrupted-run banner without resuming. */
-  clearInterrupted: (id: string) => invoke<void>("clear_interrupted", { id }),
+  clearInterrupted: (id: string) =>
+    isRemote(id)
+      ? remoteApi.update(id, { interrupted: false }).then(() => {})
+      : invoke<void>("clear_interrupted", { id }),
   /** Claim the one-shot auto-resume for an interrupted conversation. True →
    *  send the continuation; false → this interruption already used its
    *  automatic retry, keep the manual Resume banner. */
-  claimAutoResume: (id: string) => invoke<boolean>("claim_auto_resume", { id }),
+  claimAutoResume: (id: string) =>
+    // The other Mac runs its own resume sweep.
+    isRemote(id) ? Promise.resolve(false) : invoke<boolean>("claim_auto_resume", { id }),
   /** Run a one-shot shell command locally (the composer's `!` bash mode) in
    *  `cwd` (defaults to the workspace). Bypasses the agent; the result is
    *  rendered inline in the chat. Rejects only on spawn failure — a non-zero
    *  exit is a normal result in `exitCode`. */
   runBash: (command: string, cwd?: string | null) =>
-    invoke<BashResult>("run_bash", { command, cwd: cwd ?? null }),
+    isRemote(cwd)
+      ? Promise.reject("Shell commands run on this Mac, not on the other one.")
+      : invoke<BashResult>("run_bash", { command, cwd: cwd ?? null }),
   terminalStart: (
     sessionId: string,
     cwd: string,
     cols: number,
     rows: number,
-  ) => invoke<void>("terminal_start", { sessionId, cwd, cols, rows }),
+  ) =>
+    isRemote(cwd)
+      ? Promise.reject("The terminal runs on this Mac, so it can't open another Mac's folder.")
+      : invoke<void>("terminal_start", { sessionId, cwd, cols, rows }),
   terminalWrite: (sessionId: string, dataBase64: string) =>
     invoke<void>("terminal_write", { sessionId, dataBase64 }),
   terminalResize: (sessionId: string, cols: number, rows: number) =>
@@ -343,11 +422,13 @@ export const api = {
   /** Roll back the last (failed/empty) turn and return the user text to resend
    *  plus the truncated history. See commands::retry_last_turn. */
   retryLastTurn: (id: string) =>
-    invoke<{ text: string; messages: PiMessage[] }>("retry_last_turn", { id }),
+    isRemote(id) ? remoteApi.retry(id) : invoke<{ text: string; messages: PiMessage[] }>("retry_last_turn", { id }),
   /** Persist a non-image attachment to disk; returns its absolute path so the
    *  prompt can reference it for local extraction tools. */
   saveAttachment: (id: string, name: string, data: string) =>
-    invoke<string>("save_attachment", { id, name, data }),
+    isRemote(id)
+      ? Promise.reject("Only images can be attached to chats on another Mac for now.")
+      : invoke<string>("save_attachment", { id, name, data }),
   /** Absolute paths of any files on the clipboard (a Finder file copy). Empty on
    *  a non-file clipboard or off macOS. Used to reference a too-large paste by
    *  its real path instead of inlining its bytes. */
@@ -358,20 +439,25 @@ export const api = {
   pickWorkspaceDir: () => invoke<string | null>("pick_workspace_dir"),
   /** Check folders still exist. Moved ones are migrated (and announced via
    *  `workspace-moved`); missing ones come back as "missing". */
-  checkWorkspaceFolders: (dirs: string[]) =>
-    invoke<FolderCheck[]>("check_workspace_folders", { dirs }),
+  checkWorkspaceFolders: async (dirs: string[]) => {
+    // Another Mac's folders aren't ours to stat.
+    const local = dirs.filter((d) => !isRemote(d));
+    return local.length
+      ? invoke<FolderCheck[]>("check_workspace_folders", { dirs: local })
+      : [];
+  },
   /** Point a missing folder's chats and automations at its new location. */
   relocateWorkspace: (from: string, to: string) =>
     invoke<void>("relocate_workspace", { from, to }),
   listWorkspaceFiles: (workspaceDir?: string | null) =>
-    invoke<WorkspaceFileEntry[]>("list_workspace_files", { workspaceDir: workspaceDir ?? null }),
+    isRemote(workspaceDir) ? Promise.resolve([] as WorkspaceFileEntry[]) : invoke<WorkspaceFileEntry[]>("list_workspace_files", { workspaceDir: workspaceDir ?? null }),
   listWorkspaceDirectory: (workspaceDir: string, directoryPath?: string | null) =>
-    invoke<WorkspaceDirectoryListing>("list_workspace_directory", {
+    isRemote(workspaceDir) ? Promise.resolve(NO_LISTING) : invoke<WorkspaceDirectoryListing>("list_workspace_directory", {
       workspaceDir,
       directoryPath: directoryPath ?? null,
     }),
   searchWorkspaceFiles: (workspaceDir: string, query: string, includeDirs = false) =>
-    invoke<WorkspaceDirectoryListing>("search_workspace_files", {
+    isRemote(workspaceDir) ? Promise.resolve(NO_LISTING) : invoke<WorkspaceDirectoryListing>("search_workspace_files", {
       workspaceDir,
       query,
       includeDirs,
@@ -379,7 +465,7 @@ export const api = {
   /** Write a conversation's transcript to disk as Markdown (for `@chat`
    *  mentions) and return where it landed. */
   exportConversationTranscript: (id: string) =>
-    invoke<{ path: string; messageCount: number }>("export_conversation_transcript", { id }),
+    isRemote(id) ? remoteUnsupported() : invoke<{ path: string; messageCount: number }>("export_conversation_transcript", { id }),
   createWorkspaceEntry: (workspaceDir: string, parentPath: string, name: string, isDir: boolean) =>
     invoke<string>("create_workspace_entry", { workspaceDir, parentPath, name, isDir }),
   renameWorkspaceEntry: (workspaceDir: string, path: string, newName: string) =>
@@ -420,15 +506,25 @@ export const api = {
   setThemeAppearance: (preference: string) =>
     invoke<void>("set_theme_appearance", { preference }),
   setWorkspace: (id: string, workspaceDir: string) =>
-    invoke<Conversation>("set_workspace", { id, workspaceDir }),
-  getModelChoice: (id: string) => invoke<ModelChoice>("get_model_choice", { id }),
+    isRemote(id) || isRemote(workspaceDir)
+      ? remoteUnsupported()
+      : invoke<Conversation>("set_workspace", { id, workspaceDir }),
+  getModelChoice: (id: string) =>
+    isRemote(id)
+      ? remoteApi.get(id).then((c) => c!.model)
+      : invoke<ModelChoice>("get_model_choice", { id }),
   setModelChoice: (id: string, choice: ModelChoice) =>
-    invoke<Conversation>("set_model_choice", { id, choice }),
+    isRemote(id)
+      ? remoteApi.update(id, { model: choice })
+      : invoke<Conversation>("set_model_choice", { id, choice }),
   extensionUiRespond: (
     conversationId: string,
     id: string,
     payload: ExtensionUIResponseBody,
-  ) => invoke<void>("extension_ui_respond", { conversationId, id, payload }),
+  ) =>
+    isRemote(conversationId)
+      ? remoteApi.extensionRespond(conversationId, id, payload)
+      : invoke<void>("extension_ui_respond", { conversationId, id, payload }),
   coordinatorRegistry: () =>
     invoke<CoordinatorRegistry>("coordinator_registry"),
   coordinatorRegister: (workspaceDir: string, conversationId: string) =>
@@ -792,7 +888,15 @@ export const api = {
 // --- Events ---------------------------------------------------------------
 
 export async function onAppEvent(handler: (e: AppEvent) => void): Promise<UnlistenFn> {
-  return listen<AppEvent>("app-event", (e) => handler(e.payload));
+  // Paired Macs' chats stream on their own channel, already namespaced.
+  const [local, remote] = await Promise.all([
+    listen<AppEvent>("app-event", (e) => handler(e.payload)),
+    listenRemoteEvents(handler).catch(() => () => {}),
+  ]);
+  return () => {
+    local();
+    remote();
+  };
 }
 
 /** Live meeting captions (partial hypotheses + settled sentences), broadcast

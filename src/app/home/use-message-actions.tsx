@@ -1,5 +1,6 @@
 "use client";
 
+import { isRemote } from "@/lib/remote-hosts";
 import type { Dispatch, SetStateAction, RefObject } from "react";
 import {
   type ComposerAttachment,
@@ -153,7 +154,9 @@ export function useMessageActions({
       setConversations((cs) => mergeConversation(cs, c));
       setActiveId(id);
       setWorkspaceDir(c.workspaceDir);
-      api.setModelChoice(id, modelChoice).catch(console.error);
+      // A chat on another Mac keeps that Mac's default model: our pi model
+      // choice may name a provider it doesn't have.
+      if (!isRemote(id)) api.setModelChoice(id, modelChoice).catch(console.error);
     }
     const convId = id;
     if (runtime) {

@@ -276,6 +276,9 @@ interface WorkspaceGroupViewProps {
   /** The standalone "Chat" section: chat icon instead of a folder, and no
    *  folder-ish actions (reveal / remove) — it shouldn't read as a folder. */
   isDefault?: boolean;
+  /** A folder on another paired Mac: plain folder glyph, and only the
+   *  archive action (reveal / remove / restyle are this Mac's business). */
+  remote?: boolean;
   /** Drag-handle props (attributes + listeners) from useSortable. */
   handleProps?: Record<string, unknown>;
   collapsed: boolean;
@@ -304,6 +307,7 @@ export function WorkspaceGroupView({
   group,
   label,
   isDefault,
+  remote,
   handleProps,
   collapsed,
   onToggleCollapse,
@@ -323,7 +327,7 @@ export function WorkspaceGroupView({
   onRemoveWorkspace,
 }: WorkspaceGroupViewProps) {
   const { t } = useTranslation("sidebar");
-  const missing = useMissingFolders().has(group.dir) && !isDefault;
+  const missing = useMissingFolders().has(group.dir) && !isDefault && !remote;
   return (
     <>
       <div className="group/project-row relative">
@@ -354,6 +358,10 @@ export function WorkspaceGroupView({
           {isDefault ? (
             <HeaderGlyph>
               <MessageSquare />
+            </HeaderGlyph>
+          ) : remote ? (
+            <HeaderGlyph>
+              <Folder />
             </HeaderGlyph>
           ) : missing ? (
             <HeaderGlyph className="text-destructive">
@@ -407,7 +415,7 @@ export function WorkspaceGroupView({
             >
               <WorkspaceMenuItems
                 dir={group.dir}
-                isDefault={!!isDefault}
+                isDefault={!!isDefault || !!remote}
                 empty={group.items.length === 0}
                 onRevealWorkspace={onRevealWorkspace}
                 onArchiveWorkspaceChats={onArchiveWorkspaceChats}

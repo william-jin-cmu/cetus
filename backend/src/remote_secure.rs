@@ -40,17 +40,17 @@ use tokio::sync::{broadcast, mpsc};
 use crate::AppState;
 
 pub const PROLOGUE: &[u8] = b"cetus-remote-v1";
-const NOISE_PARAMS: &str = "Noise_NK_25519_ChaChaPoly_SHA256";
-const NOISE_MAX: usize = 65_535;
+pub(crate) const NOISE_PARAMS: &str = "Noise_NK_25519_ChaChaPoly_SHA256";
+pub(crate) const NOISE_MAX: usize = 65_535;
 /// Plaintext bytes per transport message: 64 KiB minus the 16-byte tag and
 /// our 1-byte flags header.
 const CHUNK: usize = NOISE_MAX - 16 - 1;
 /// Reassembled JSON messages larger than this are dropped (abuse guard; the
 /// phone sends prompts and the odd image, not bulk data).
-const MAX_MESSAGE: usize = 32 << 20;
+pub(crate) const MAX_MESSAGE: usize = 32 << 20;
 const COMPRESS_OVER: usize = 1024;
-const FLAG_LAST: u8 = 1;
-const FLAG_DEFLATE: u8 = 2;
+pub(crate) const FLAG_LAST: u8 = 1;
+pub(crate) const FLAG_DEFLATE: u8 = 2;
 const PAIRING_TTL: Duration = Duration::from_secs(15 * 60);
 pub const DEFAULT_RELAY: &str = "wss://relay.cetus.run";
 
@@ -237,7 +237,13 @@ impl SecureState {
     }
 
     /// The `cetus://pair#…` link the QR encodes.
-    pub fn pairing_link(&self, relay: &str, direct: Option<&str>, name: &str) -> String {
+    pub fn pairing_link(
+        &self,
+        relay: &str,
+        direct: Option<&str>,
+        lan: &[String],
+        name: &str,
+    ) -> String {
         let mut offer = json!({
             "v": 1,
             "sid": self.server_id,
@@ -248,6 +254,9 @@ impl SecureState {
         });
         if let Some(d) = direct {
             offer["direct"] = json!(d);
+        }
+        if !lan.is_empty() {
+            offer["lan"] = json!(lan);
         }
         format!("cetus://pair#{}", B64URL.encode(offer.to_string()))
     }
@@ -264,7 +273,7 @@ impl SecureState {
         }
         let name = params["deviceName"]
             .as_str()
-            .unwrap_or("iPhone")
+            .unwrap_or("Device")
             .chars()
             .take(80)
             .collect::<String>();
@@ -402,12 +411,27 @@ pub fn spawn_session(
                                         json!({"id": id, "result": {
                                             "deviceToken": token,
                                             "macName": mac_name(),
+                                            "serverId": secure.server_id,
+                                            // Current LAN addresses, so a
+                                            // paired Mac follows DHCP changes.
+                                            "lan": crate::remote::lan_urls(&state.store),
                                             "protocol": 1,
                                         }})
                                     }
                                     Err(e) => json!({"id": id, "error": e}),
                                 };
                                 if send_json(t, &out, &reply).await.is_err() { break; }
+                                continue;
+                            }
+                            if method == "devices.forgetSelf" {
+                                // A paired Mac removed us: drop its device so
+                                // it stops showing in Settings.
+                                if let Some(dev) = device.clone() {
+                                    let state = app.state::<AppState>();
+                                    let reply = json!({"id": id, "result": null});
+                                    if send_json(t, &out, &reply).await.is_err() { break; }
+                                    secure.revoke(&state.store, &dev);
+                                }
                                 continue;
                             }
                             if device.is_none() {
@@ -477,11 +501,20 @@ fn forwardable(event: &Value) -> bool {
         )
 }
 
-async fn send_json(
+pub(crate) async fn send_json(
     t: &mut snow::TransportState,
     out: &mpsc::Sender<Vec<u8>>,
     value: &Value,
 ) -> Result<(), ()> {
+    for frame in encode_json(t, value)? {
+        out.send(frame).await.map_err(|_| ())?;
+    }
+    Ok(())
+}
+
+/// One JSON message as the Noise transport frames that carry it.
+pub(crate) fn encode_json(t: &mut snow::TransportState, value: &Value) -> Result<Vec<Vec<u8>>, ()> {
+    let mut frames = Vec::new();
     let mut bytes = serde_json::to_vec(value).map_err(|_| ())?;
     let mut flags = 0u8;
     if bytes.len() > COMPRESS_OVER {
@@ -492,7 +525,7 @@ async fn send_json(
     }
     let mut chunks = bytes.chunks(CHUNK).peekable();
     if chunks.peek().is_none() {
-        return Ok(());
+        return Ok(frames);
     }
     while let Some(chunk) = chunks.next() {
         let mut plain = Vec::with_capacity(chunk.len() + 1);
@@ -508,19 +541,19 @@ async fn send_json(
         let mut buf = vec![0u8; plain.len() + 16];
         let n = t.write_message(&plain, &mut buf).map_err(|_| ())?;
         buf.truncate(n);
-        out.send(buf).await.map_err(|_| ())?;
+        frames.push(buf);
     }
-    Ok(())
+    Ok(frames)
 }
 
-fn deflate(bytes: &[u8]) -> Option<Vec<u8>> {
+pub(crate) fn deflate(bytes: &[u8]) -> Option<Vec<u8>> {
     use std::io::Write;
     let mut enc = flate2::write::DeflateEncoder::new(Vec::new(), flate2::Compression::fast());
     enc.write_all(bytes).ok()?;
     enc.finish().ok()
 }
 
-fn inflate(bytes: &[u8]) -> Option<Vec<u8>> {
+pub(crate) fn inflate(bytes: &[u8]) -> Option<Vec<u8>> {
     use std::io::Read;
     let mut out = Vec::new();
     flate2::read::DeflateDecoder::new(bytes)

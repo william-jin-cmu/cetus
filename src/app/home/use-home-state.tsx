@@ -1,5 +1,6 @@
 "use client";
 
+import { isRemote } from "@/lib/remote-hosts";
 import type { RefObject } from "react";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
@@ -588,11 +589,14 @@ export function useHomeState({
   // The phone app groups chats exactly like this sidebar, so hand the backend
   // the folder order (minus the Pinned pseudo-group) whenever it changes.
   const folderAvatarStyles = useFolderAvatarStyles();
+  // Chats on other paired Macs (`rh:` refs) are theirs to list, not ours.
   const remoteSidebarKey = JSON.stringify([
     defaultWorkspace,
-    workspaceGroups.map((g) => g.dir).filter((d) => d !== PINNED_GROUP_DIR),
+    workspaceGroups
+      .map((g) => g.dir)
+      .filter((d) => d !== PINNED_GROUP_DIR && !isRemote(d)),
     hiddenWorkspaces,
-    [...collapsedWorkspaceDirs],
+    [...collapsedWorkspaceDirs].filter((d) => !isRemote(d)),
     // Sessions the sidebar leaves out (Cetus coordinators).
     (() => {
       const listed = new Set(
@@ -600,7 +604,9 @@ export function useHomeState({
           (c) => c.id,
         ),
       );
-      return conversations.filter((c) => !listed.has(c.id)).map((c) => c.id);
+      return conversations
+        .filter((c) => !listed.has(c.id) && !isRemote(c.id))
+        .map((c) => c.id);
     })(),
     // Colors / emoji picked for folders, so the phone draws the same avatars.
     folderAvatarStyles,

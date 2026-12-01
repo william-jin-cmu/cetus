@@ -32,6 +32,8 @@ export function saveRecentWorkspaces(dirs: string[]) {
 }
 
 export function rememberRecentWorkspace(dir: string): string[] {
+  // Another Mac's folders follow that Mac's own list (lib/remote-hosts).
+  if (dir.startsWith("rh:")) return loadRecentWorkspaces().slice(0, MAX_RECENT_WORKSPACES);
   saveHiddenWorkspaces(loadHiddenWorkspaces().filter((d) => d !== dir));
   // Selecting a folder must NOT reorder the sidebar: keep an existing entry
   // exactly where it sits, and only prepend a genuinely new folder. The sidebar

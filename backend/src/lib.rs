@@ -65,6 +65,7 @@ mod prompts;
 mod provider;
 mod quick;
 mod remote;
+mod remote_hosts;
 mod remote_secure;
 mod resources;
 mod scheduler;
@@ -294,6 +295,12 @@ pub fn start(app: &AppHandle) -> Result<(), Box<dyn std::error::Error>> {
         remote::set_remote_enabled,
         remote::set_remote_keep_awake,
         remote::rotate_remote_access,
+        remote::set_remote_lan_enabled,
+        remote_hosts::remote_hosts_list,
+        remote_hosts::remote_hosts_pair,
+        remote_hosts::remote_hosts_remove,
+        remote_hosts::remote_hosts_reconnect,
+        remote_hosts::remote_hosts_rpc,
         remote::revoke_remote_device,
         remote::set_remote_sidebar,
         remote::set_remote_draft,
@@ -688,6 +695,11 @@ fn setup(app: &AppHandle) -> Result<(), Box<dyn std::error::Error>> {
     let remote_runtime = remote::RemoteRuntime::new(&app.state::<AppState>().store);
     app.manage(remote_runtime);
     remote::initialize(app.handle().clone());
+    // Other Macs this one is paired to as a client.
+    app.manage(std::sync::Arc::new(remote_hosts::RemoteHosts::load(
+        &app.state::<AppState>().store,
+    )));
+    remote_hosts::initialize(app.handle().clone());
     app.manage(terminal::TerminalRuntime::default());
 
     // Meeting memory: the single in-flight capture session, shared by

@@ -15,6 +15,7 @@ import {
 } from "@/lib/folder-sessions";
 import { useInputIds } from "@/lib/session-activity";
 import { api, onUpdateAvailable, onUpdateReady } from "@/lib/api";
+import { onRemoteResync, parseRemote } from "@/lib/remote-hosts";
 import {
   installChatPersistence,
   loadCachedMessages,
@@ -433,6 +434,25 @@ export default function Home() {
     setConversationsLoaded(true);
     return list;
   }, [markUnread]);
+
+  // A paired Mac (re)connected or its list changed: refetch, and reload the
+  // open chat if it lives there — turns may have run while we were away.
+  useEffect(
+    () =>
+      onRemoteResync((hostId) => {
+        refreshList().catch(() => {});
+        const id = activeIdRef.current;
+        const host = parseRemote(id)?.hostId;
+        if (!id || !host || (hostId && hostId !== host)) return;
+        api
+          .switchConversation(id)
+          .then(({ messages }) => {
+            if (activeIdRef.current === id) chatStore.getState().reset(id, messages);
+          })
+          .catch(() => {});
+      }),
+    [refreshList, activeIdRef, chatStore],
+  );
 
   // Read through a ref so reordering runtimes in Settings doesn't re-register
   // the (large) global keydown handler.

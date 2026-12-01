@@ -34,11 +34,16 @@ use crate::{commands, AppState};
 const ENABLED_KEY: &str = "remote.enabled";
 const TOKEN_KEY: &str = "remote.access_token";
 const PORT: u16 = 17382;
+/// Direct-on-LAN port for other Macs (and phones on the same Wi-Fi). Serves
+/// only the Noise socket, never the cookie-auth web page.
+pub const LAN_PORT: u16 = 17383;
+pub const LAN_ENABLED_KEY: &str = "remote.lan_enabled";
 
 pub struct RemoteRuntime {
     token: Arc<Mutex<String>>,
     task: Mutex<Option<host::async_runtime::JoinHandle<()>>>,
     relay_task: Mutex<Option<host::async_runtime::JoinHandle<()>>>,
+    lan_task: Mutex<Option<host::async_runtime::JoinHandle<()>>>,
     events: tokio::sync::broadcast::Sender<String>,
     pending_controls: Arc<Mutex<HashMap<String, Vec<Value>>>>,
     live_turns: Arc<Mutex<HashMap<String, LiveTurn>>>,
@@ -161,6 +166,7 @@ impl RemoteRuntime {
             token: Arc::new(Mutex::new(token)),
             task: Mutex::new(None),
             relay_task: Mutex::new(None),
+            lan_task: Mutex::new(None),
             events,
             pending_controls: Arc::new(Mutex::new(HashMap::new())),
             live_turns: Arc::new(Mutex::new(HashMap::new())),
@@ -187,6 +193,9 @@ impl RemoteRuntime {
         *self.relay_task.lock().unwrap() = Some(host::async_runtime::spawn(
             crate::remote_secure::run_relay(web.app.clone(), web.clone()),
         ));
+        if lan_enabled(&web.app.state::<AppState>().store) {
+            self.start_lan(web.clone());
+        }
         *task = Some(host::async_runtime::spawn(async move {
             let router = router(web);
             let addr = SocketAddr::from(([127, 0, 0, 1], PORT));
@@ -202,7 +211,36 @@ impl RemoteRuntime {
         }));
     }
 
+    fn start_lan(&self, web: WebState) {
+        let mut lan = self.lan_task.lock().unwrap();
+        if lan.is_some() {
+            return;
+        }
+        *lan = Some(host::async_runtime::spawn(async move {
+            let router = Router::new()
+                .route("/v1/direct", get(direct_socket))
+                .with_state(web);
+            let addr = SocketAddr::from(([0, 0, 0, 0], LAN_PORT));
+            match tokio::net::TcpListener::bind(addr).await {
+                Ok(listener) => {
+                    tracing::info!("Cetus Remote LAN socket on {addr}");
+                    if let Err(error) = axum::serve(listener, router).await {
+                        tracing::error!("Cetus Remote LAN socket stopped: {error}");
+                    }
+                }
+                Err(error) => tracing::warn!("Cetus Remote could not bind {addr}: {error}"),
+            }
+        }));
+    }
+
+    fn stop_lan(&self) {
+        if let Some(task) = self.lan_task.lock().unwrap().take() {
+            task.abort();
+        }
+    }
+
     fn stop(&self) {
+        self.stop_lan();
         if let Some(task) = self.task.lock().unwrap().take() {
             task.abort();
         }
@@ -299,6 +337,10 @@ pub struct RemoteSettings {
     app_pairing_qr_svg: String,
     devices: Vec<crate::remote_secure::DeviceInfo>,
     relay: crate::remote_secure::RelayStatus,
+    /// Direct connections from the local network (other Macs on the same
+    /// Wi-Fi skip the relay).
+    lan_enabled: bool,
+    lan_urls: Vec<String>,
 }
 
 #[host::command]
@@ -357,6 +399,104 @@ pub async fn set_remote_keep_awake(
 }
 
 #[host::command]
+pub async fn set_remote_lan_enabled(
+    app: AppHandle,
+    state: State<'_, AppState>,
+    runtime: State<'_, RemoteRuntime>,
+    enabled: bool,
+) -> Result<RemoteSettings, String> {
+    state
+        .store
+        .set_setting(LAN_ENABLED_KEY, if enabled { "true" } else { "false" })
+        .map_err(|e| e.to_string())?;
+    let remote_on = state
+        .store
+        .get_setting(ENABLED_KEY)
+        .ok()
+        .flatten()
+        .as_deref()
+        == Some("true");
+    if enabled && remote_on {
+        let web = WebState {
+            app: app.clone(),
+            token: runtime.token.clone(),
+            events: runtime.events.clone(),
+            pending_controls: runtime.pending_controls.clone(),
+            live_turns: runtime.live_turns.clone(),
+        };
+        runtime.start_lan(web);
+    } else {
+        runtime.stop_lan();
+    }
+    Ok(settings(&app, &state, &runtime))
+}
+
+/// On unless turned off in Settings.
+fn lan_enabled(store: &crate::store::Store) -> bool {
+    store.get_setting(LAN_ENABLED_KEY).ok().flatten().as_deref() != Some("false")
+}
+
+/// Where other devices on the same network can reach the Noise socket: the
+/// Bonjour name first (survives DHCP changes), then the current IPv4s.
+pub(crate) fn lan_urls(store: &crate::store::Store) -> Vec<String> {
+    let remote_on = store.get_setting(ENABLED_KEY).ok().flatten().as_deref() == Some("true");
+    if !remote_on || !lan_enabled(store) {
+        return Vec::new();
+    }
+    let mut urls = Vec::new();
+    if let Some(name) = local_host_name() {
+        urls.push(format!("ws://{name}.local:{LAN_PORT}/v1/direct"));
+    }
+    for ip in lan_ipv4s() {
+        urls.push(format!("ws://{ip}:{LAN_PORT}/v1/direct"));
+    }
+    urls
+}
+
+fn local_host_name() -> Option<String> {
+    let out = Command::new("/usr/sbin/scutil")
+        .args(["--get", "LocalHostName"])
+        .output()
+        .ok()?;
+    let name = String::from_utf8(out.stdout).ok()?.trim().to_string();
+    (!name.is_empty()).then_some(name)
+}
+
+/// Private IPv4 addresses of interfaces that are up (Wi-Fi, Ethernet,
+/// Thunderbolt bridge). Tailscale's CGNAT range has its own `direct` URL.
+fn lan_ipv4s() -> Vec<std::net::Ipv4Addr> {
+    let mut out = Vec::new();
+    #[cfg(unix)]
+    unsafe {
+        let mut head: *mut libc::ifaddrs = std::ptr::null_mut();
+        if libc::getifaddrs(&mut head) != 0 {
+            return out;
+        }
+        let mut cur = head;
+        while !cur.is_null() {
+            let ifa = &*cur;
+            cur = ifa.ifa_next;
+            if ifa.ifa_addr.is_null()
+                || (ifa.ifa_flags & libc::IFF_UP as u32) == 0
+                || (ifa.ifa_flags & libc::IFF_LOOPBACK as u32) != 0
+                || i32::from((*ifa.ifa_addr).sa_family) != libc::AF_INET
+            {
+                continue;
+            }
+            let sin = &*(ifa.ifa_addr as *const libc::sockaddr_in);
+            let ip = std::net::Ipv4Addr::from(u32::from_be(sin.sin_addr.s_addr));
+            let o = ip.octets();
+            let cgnat = o[0] == 100 && (64..128).contains(&o[1]);
+            if ip.is_private() && !cgnat && !out.contains(&ip) {
+                out.push(ip);
+            }
+        }
+        libc::freeifaddrs(head);
+    }
+    out
+}
+
+#[host::command]
 pub async fn rotate_remote_access(
     app: AppHandle,
     state: State<'_, AppState>,
@@ -395,9 +535,11 @@ fn settings(_app: &AppHandle, state: &AppState, runtime: &RemoteRuntime) -> Remo
     let relay_url = secure.relay_url(&state.store);
     let direct = tailscale_ready
         .then(|| format!("{}/v1/direct", access_url.replacen("https://", "wss://", 1)));
+    let lan = lan_urls(&state.store);
     let app_pairing_link = secure.pairing_link(
         &relay_url,
         direct.as_deref(),
+        &lan,
         &crate::remote_secure::mac_name(),
     );
     let app_pairing_qr_svg = qr_svg(&app_pairing_link);
@@ -406,6 +548,8 @@ fn settings(_app: &AppHandle, state: &AppState, runtime: &RemoteRuntime) -> Remo
         relay.url = relay_url;
     }
     RemoteSettings {
+        lan_enabled: lan_enabled(&state.store),
+        lan_urls: lan,
         app_pairing_link,
         app_pairing_qr_svg,
         devices: secure.devices(),
@@ -1404,6 +1548,15 @@ pub(crate) async fn rpc(web: &WebState, method: &str, params: Value) -> Result<V
             if let Some(archived) = params.get("archived").and_then(Value::as_bool) {
                 commands::archive_conversation(app.state(), id.clone(), archived).await?;
             }
+            if let Some(pinned) = params.get("pinned").and_then(Value::as_bool) {
+                commands::set_conversation_pinned(app.state(), id.clone(), pinned).await?;
+            }
+            if let Some(review) = param_str(&params, "reviewState") {
+                commands::set_review_state(app.state(), id.clone(), review).await?;
+            }
+            if params.get("interrupted").and_then(Value::as_bool) == Some(false) {
+                commands::clear_interrupted(app.state(), id.clone()).await?;
+            }
             // Read on the phone: clear the dot here too. The desktop keeps its
             // dots in memory, so tell it directly.
             if let Some(unread) = params.get("unread").and_then(Value::as_bool) {
@@ -1430,6 +1583,52 @@ pub(crate) async fn rpc(web: &WebState, method: &str, params: Value) -> Result<V
                 .map_err(|e| format!("bad images: {e}"))?;
             commands::send_prompt(app.state(), id, message, images).await?;
             Ok(Value::Null)
+        }
+        "conversations.delete" => {
+            let id = require_str(&params, "id")?;
+            commands::delete_conversation(app.state(), id.clone()).await?;
+            let _ = app.emit(
+                "app-event",
+                crate::app_event::AppEvent::ConversationDeleted { id },
+            );
+            Ok(Value::Null)
+        }
+        "conversations.compact" => {
+            commands::compact_conversation(app.state(), require_str(&params, "id")?).await?;
+            Ok(Value::Null)
+        }
+        "conversations.summaries" => {
+            let ids: Vec<String> = params
+                .get("ids")
+                .cloned()
+                .map(serde_json::from_value)
+                .transpose()
+                .map_err(|e| format!("bad ids: {e}"))?
+                .unwrap_or_default();
+            Ok(json!(
+                commands::conversation_summaries(app.state(), ids).await?
+            ))
+        }
+        // A pi extension dialog (select / confirm / input) answered on
+        // another device.
+        "extension.respond" => {
+            commands::extension_ui_respond(
+                app.state(),
+                require_str(&params, "conversationId")?,
+                require_str(&params, "requestId")?,
+                params.get("payload").cloned().unwrap_or(Value::Null),
+            )
+            .await?;
+            Ok(Value::Null)
+        }
+        "host.info" => {
+            let state = app.state::<AppState>();
+            Ok(json!({
+                "name": crate::remote_secure::mac_name(),
+                "defaultWorkspace": commands::default_workspace(app.state()).await.unwrap_or_default(),
+                "lan": lan_urls(&state.store),
+                "protocol": 2,
+            }))
         }
         "conversations.abort" => {
             commands::abort(app.state(), require_str(&params, "id")?).await?;

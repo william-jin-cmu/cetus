@@ -135,8 +135,8 @@ export const en = {
   "general.title": "General",
   "remote.title": "Remote access",
   "remote.description":
-    "Continue Cetus conversations from the Cetus iPhone app, end-to-end encrypted.",
-  "remote.enable": "Enable mobile companion",
+    "Continue Cetus conversations from the Cetus iPhone app or another Mac, end-to-end encrypted.",
+  "remote.enable": "Allow remote access",
   "remote.enableDescription":
     "Lets paired iPhones reach this Mac through the Cetus relay (it only forwards ciphertext), or over Tailscale when available.",
   "remote.keepAwake.label": "Keep this Mac awake for remote access",
@@ -150,9 +150,9 @@ export const en = {
     "Your phone needs the Tailscale app, signed into the same tailnet as this Mac.",
   "remote.proxyHint":
     "Running a proxy app on the phone (Clash, Shadowrocket, Surge…)? Add a DIRECT rule for *.ts.net first — fake-IP DNS hijacks Tailscale addresses and the pairing page won't open.",
-  "remote.app.title": "Scan with Cetus on iPhone",
+  "remote.app.title": "Pair an iPhone or another Mac",
   "remote.app.hint":
-    "Open the Cetus app on your iPhone and scan this code. Each code works once and expires after 15 minutes.",
+    "Scan this code with the Cetus app on your iPhone, or copy the link into Settings → Remote → Other Macs on another Mac. Each code works once and expires after 15 minutes.",
   "remote.app.copy": "Copy pairing link",
   "remote.relay.connected": "Connected to relay",
   "remote.relay.connecting": "Connecting to relay…",
@@ -162,6 +162,22 @@ export const en = {
   "remote.devices.online": "Online",
   "remote.devices.lastSeen": "Last seen {when}",
   "remote.devices.revoke": "Revoke",
+  "remote.lan.label": "Allow direct connections on this network",
+  "remote.lan.description":
+    "Other Macs and iPhones on the same Wi-Fi connect straight to this Mac instead of through the relay. Traffic stays end-to-end encrypted.",
+  "remote.macs.title": "Other Macs",
+  "remote.macs.description":
+    "Use agents running on another Mac from here. On that Mac, turn on remote access above and copy its pairing link, then paste it below. Its chats appear in your sidebar under its name.",
+  "remote.macs.pair": "Pair",
+  "remote.macs.paired": "Paired with {name}",
+  "remote.macs.remove": "Remove",
+  "remote.macs.retry": "Retry",
+  "remote.macs.connecting": "Connecting…",
+  "remote.macs.offline": "Offline",
+  "remote.macs.onlineVia": "Online via {via} · {ms} ms",
+  "remote.macs.via.lan": "local network",
+  "remote.macs.via.tailscale": "Tailscale",
+  "remote.macs.via.relay": "relay",
   "remote.browser.title": "Browser access (Tailscale)",
   "remote.copy": "Copy pairing link",
   "remote.rotate": "Revoke phones",

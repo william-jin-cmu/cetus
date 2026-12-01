@@ -15,6 +15,7 @@ import { useTranslation } from "@/lib/i18n";
 import { api } from "@/lib/api";
 import { cn } from "@/lib/utils";
 import { SectionHeading, ToggleRow } from "../settings-controls";
+import { OtherMacs } from "./remote-macs";
 
 export function RemoteSection() {
   const { t } = useTranslation("settings");
@@ -66,6 +67,15 @@ export function RemoteSection() {
     setBusy(true);
     try {
       setRemote(await api.setRemoteKeepAwake(enabled));
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function toggleLan(enabled: boolean) {
+    setBusy(true);
+    try {
+      setRemote(await api.setRemoteLanEnabled(enabled));
     } finally {
       setBusy(false);
     }
@@ -267,6 +277,17 @@ export function RemoteSection() {
           onCheckedChange={toggleKeepAwake}
         />
       </div>
+      <div className="mt-2">
+        <ToggleRow
+          id="remote-lan"
+          label={t("remote.lan.label")}
+          description={t("remote.lan.description")}
+          checked={remote?.lanEnabled ?? true}
+          disabled={!remote || busy}
+          onCheckedChange={toggleLan}
+        />
+      </div>
+      <OtherMacs />
       <p className="mt-4 text-xs leading-relaxed text-muted-foreground">
         {t("remote.security")}
       </p>
