@@ -7,7 +7,6 @@ pub(crate) use window_lifecycle::*;
 #[path = "app/environment.rs"]
 mod environment;
 use environment::*;
-mod agent;
 mod ambient;
 mod app_event;
 #[path = "app/app_state.rs"]
@@ -29,12 +28,10 @@ mod context_budget;
 mod context_now;
 mod control;
 mod coordinator;
-mod cua;
 mod custom_models;
 #[cfg(feature = "devtest")]
 mod devtest;
 mod diagnostics;
-mod discovery;
 #[cfg(not(test))]
 mod electron;
 mod folders;
@@ -44,17 +41,12 @@ mod host_tunnel;
 mod hotkey;
 mod input_signals;
 mod locale;
-mod mcp;
-mod mcp_oauth;
-mod mcp_tool;
-mod memory;
 mod model;
 mod model_bridge;
 mod notify;
 mod ocr;
 #[cfg(target_os = "macos")]
 mod panel;
-mod plugins;
 mod prompts;
 mod provider;
 mod quick;
@@ -65,8 +57,6 @@ mod resources;
 mod scheduler;
 mod search_index;
 mod secrets;
-mod skill_tool;
-mod skills;
 mod slash_commands;
 mod snip;
 mod store;
@@ -112,7 +102,6 @@ pub struct AppState {
     handle: AppHandle,
     sessions_dir: PathBuf,
     pi_bin: PathBuf,
-    pi_dir: PathBuf,
     /// Root of the app's data dir (where the lazily-compiled native helpers and
     /// other on-disk state live).
     pub app_data_dir: PathBuf,
@@ -122,9 +111,6 @@ pub struct AppState {
     /// Live view of the quick-launcher gesture config, shared with the native
     /// key-tap thread so settings changes apply without a restart.
     pub quick: quick::QuickRuntime,
-    /// Browser/computer "agent control": the macOS AX helper child + the
-    /// emergency-stop flags. Shared with the app-event listener's AgentCtx.
-    pub cua: cua::CuaRuntime,
     /// In-flight CLI-backend turns (claude-code / codex), keyed by conversation
     /// id. Presence = a turn is running; the Notify is its kill switch (fired
     /// with `notify_one` so a signal sent between stream reads isn't lost) and
@@ -371,12 +357,6 @@ pub fn start(app: &AppHandle) -> Result<(), Box<dyn std::error::Error>> {
         commands::clear_ambient_history,
         commands::ambient_recent_summary,
         commands::set_theme_appearance,
-        memory::list_memories,
-        memory::create_memory,
-        memory::update_memory,
-        memory::delete_memory,
-        memory::set_memory_enabled,
-        memory::clear_memories,
         provider::get_deepseek_base_url,
         provider::set_deepseek_base_url_cmd,
         locale::get_ui_locale,
@@ -386,29 +366,9 @@ pub fn start(app: &AppHandle) -> Result<(), Box<dyn std::error::Error>> {
         custom_models::delete_custom_provider,
         auto_archive::get_auto_archive_settings,
         auto_archive::set_auto_archive_settings,
-        skills::list_skills,
-        skills::set_skills_enabled,
-        skills::import_skill,
-        skills::create_skill,
-        skills::set_skill_enabled,
-        skills::delete_skill,
-        skills::reveal_skill,
-        skills::list_discovered_skills,
-        skills::read_discovered_skill,
-        skills::reveal_discovered_skill,
         slash_commands::list_slash_commands,
         slash_commands::upsert_slash_command,
         slash_commands::delete_slash_command,
-        mcp::list_connectors,
-        mcp::add_connector,
-        mcp::update_connector,
-        mcp::set_connector_enabled,
-        mcp::remove_connector,
-        mcp::test_connector,
-        mcp::authorize_connector,
-        mcp::preview_mcp_import,
-        discovery::get_discovery_settings,
-        discovery::set_discovery_settings,
         quick::get_quick_settings,
         quick::set_quick_settings,
         updater::check_for_update,
@@ -433,15 +393,7 @@ pub fn start(app: &AppHandle) -> Result<(), Box<dyn std::error::Error>> {
         quick::open_full_disk_access_settings,
         snip::snip_finish,
         snip::snip_cancel,
-        agent::get_agent_settings,
-        agent::set_agent_settings,
-        agent::agent_stop,
         artifact_thumbnail::get_artifact_thumbnail,
-        plugins::list_plugins,
-        plugins::set_plugin_enabled,
-        plugins::import_plugin,
-        plugins::reveal_plugin,
-        plugins::delete_plugin,
         notify::post_notification,
         notify::play_notification_sound,
         bash::run_bash,
@@ -534,10 +486,6 @@ fn setup(app: &AppHandle) -> Result<(), Box<dyn std::error::Error>> {
     // PI_INSTALL env var overrides for local dev iteration.
     let pi_dir = resolve_pi_install(app.handle(), &app_data_dir).expect("locate/install pi tree");
     let pi_bin = pi_dir.join(PI_BINARY_NAME);
-    std::env::set_var(
-        plugins::CETUS_USER_PLUGINS_ENV,
-        plugins::user_plugins_dir(&app_data_dir),
-    );
 
     let store = Arc::new(store::Store::open(&db_path).expect("open sqlite store"));
     // A fresh process can't have live CLI turns, so any row still
@@ -582,40 +530,16 @@ fn setup(app: &AppHandle) -> Result<(), Box<dyn std::error::Error>> {
     let pis: Arc<Mutex<HashMap<String, Arc<pi_rpc::PiRpc>>>> = Arc::new(Mutex::new(HashMap::new()));
     let inflight: scheduler::InFlight =
         Arc::new(std::sync::Mutex::new(std::collections::HashSet::new()));
-    // Browser/computer agent-control runtime: the AX helper child +
-    // emergency-stop flags, shared by AppState and the app-event listener.
-    let cua = cua::CuaRuntime::new();
     {
-        let agent_ctx = agent::AgentCtx {
-            pool: pis.clone(),
-            handle: handle.clone(),
-            app_data_dir: app_data_dir.clone(),
-            cua: cua.clone(),
-        };
         let automation_ctx = automation_tool::AutomationToolCtx {
             store: store.clone(),
             pool: pis.clone(),
             handle: handle.clone(),
             default_workspace: default_workspace.clone(),
         };
-        let skill_ctx = skill_tool::SkillToolCtx {
-            store: store.clone(),
-            pool: pis.clone(),
-            handle: handle.clone(),
-            app_data_dir: app_data_dir.clone(),
-        };
-        let mcp_ctx = mcp_tool::McpToolCtx {
-            store: store.clone(),
-            pool: pis.clone(),
-            handle: handle.clone(),
-            app_data_dir: app_data_dir.clone(),
-        };
         app.handle().listen("app-event", move |event| {
             let payload = event.payload();
-            agent::maybe_handle_control_request(&agent_ctx, payload);
             automation_tool::maybe_handle_automation_request(&automation_ctx, payload);
-            skill_tool::maybe_handle_skill_request(&skill_ctx, payload);
-            mcp_tool::maybe_handle_mcp_request(&mcp_ctx, payload);
         });
     }
 
@@ -629,11 +553,9 @@ fn setup(app: &AppHandle) -> Result<(), Box<dyn std::error::Error>> {
         handle,
         sessions_dir,
         pi_bin,
-        pi_dir,
         app_data_dir: app_data_dir.clone(),
         default_workspace,
         quick: quick_runtime.clone(),
-        cua: cua.clone(),
         cli_turns: std::sync::Mutex::new(HashMap::new()),
         claude_sessions: std::sync::Mutex::new(HashMap::new()),
         codex_sessions: std::sync::Mutex::new(HashMap::new()),
@@ -670,11 +592,6 @@ fn setup(app: &AppHandle) -> Result<(), Box<dyn std::error::Error>> {
     // ⌘K content search index: backfills every conversation (archived
     // included) after a startup grace, then keeps stale rows current.
     search_index::spawn_indexer(app.handle().clone());
-
-    // OAuth token keep-alive: proactively refresh near-expiry mcporter
-    // tokens so remote connectors (Notion, …) don't silently die ~1h after
-    // authorizing. No-op when there are no OAuth connectors.
-    mcp_oauth::spawn_token_refresher();
 
     // Always-on control socket + the `cetus` CLI shim: the supported
     // path for third-party CLI runtimes (claude-code / codex) to read
@@ -817,30 +734,10 @@ fn setup(app: &AppHandle) -> Result<(), Box<dyn std::error::Error>> {
         app.config().identifier.clone(),
     );
 
-    // Persistent agent memory: export the store path so the `memory` pi
-    // extension (which inherits this env) reads/writes the same file the
-    // Memory settings page edits. See memory.rs.
-    std::env::set_var("CETUS_MEMORY_PATH", memory::memory_path(&app_data_dir));
-
-    // User-installed Skills: point pi's agent dir at a cetus-managed
-    // location (isolated from the user's personal ~/.pi) so pi discovers
-    // and auto-enables every SKILL.md under `<agentDir>/skills`. Then
-    // materialise the enabled skills there from the library. pi reads
-    // skills at session start, so the resync + a pi recycle on any change
-    // (see skills.rs) make installs take effect on the next turn.
-    std::env::set_var("PI_CODING_AGENT_DIR", skills::agent_dir(&app_data_dir));
-    std::fs::create_dir_all(skills::active_skills_dir(&app_data_dir)).ok();
-    skills::resync_active_dir(&app_data_dir, &app.state::<AppState>().store);
-
-    // MCP connectors ("Connectors"): publish the consolidated server
-    // config + its path. The `mcp-bridge.ts` pi extension reads it (via
-    // mcporter) and registers each enabled server's tools with the agent.
-    // `CETUS_MCP_CONFIG` is what the bridge reads; `MCPORTER_CONFIG` lets
-    // mcporter's own config discovery (and its CLI) find the same file.
-    let mcp_config = mcp::config_path(&app_data_dir);
-    std::env::set_var("CETUS_MCP_CONFIG", &mcp_config);
-    std::env::set_var("MCPORTER_CONFIG", &mcp_config);
-    mcp::export_config(&app_data_dir, &app.state::<AppState>().store);
+    // Keep pi's agent dir isolated from the user's personal ~/.pi.
+    let pi_agent_dir = app_data_dir.join("pi-agent");
+    std::fs::create_dir_all(&pi_agent_dir).ok();
+    std::env::set_var("PI_CODING_AGENT_DIR", &pi_agent_dir);
 
     // Custom model providers (Settings → Models): publish
     // `<app_data>/custom-models.json` + its path so the custom-models
@@ -852,10 +749,6 @@ fn setup(app: &AppHandle) -> Result<(), Box<dyn std::error::Error>> {
         custom_models::config_path(&app_data_dir),
     );
     custom_models::export_config(&app_data_dir, &app.state::<AppState>().store);
-
-    // Publish the agent-control enable flag so the browser-use /
-    // computer-use extensions register their tools only when on.
-    agent::export_enabled(&app.state::<AppState>().store);
 
     // Frost the frameless quick panel and let it ride along to whatever
     // Space is active when the launcher fires. macOS-only; elsewhere the

@@ -434,48 +434,6 @@ export interface DevtestDomArgs {
   js?: string;
 }
 
-// ---- Computer & Browser control (agent control) ---------------------------
-
-/** Independent switches for the browser-use / computer-use capability. When a
- *  surface is on, conversations get its control prompt and its `browser_*` /
- *  `computer_*` tools register (gated via env). Mirrors the Rust
- *  `AgentSettings` (backend/src/agent.rs). */
-export interface AgentSettings {
-  browser: boolean;
-  computer: boolean;
-}
-
-export const DEFAULT_AGENT_SETTINGS: AgentSettings = {
-  browser: false,
-  computer: false,
-};
-
-// ---- Plugins ---------------------------------------------------------------
-
-/** One discovered Cetus plugin. A plugin may contribute prompt guidance, skills,
- *  MCP servers, pi extensions, or trusted native capabilities. Mirrors the Rust
- *  `PluginEntry` (backend/src/plugins.rs). */
-export interface PluginEntry {
-  id: string;
-  displayName: string;
-  version: string;
-  description: string;
-  builtIn: boolean;
-  enabled: boolean;
-  configurable: boolean;
-  available: boolean;
-  unavailableReason?: string | null;
-  path: string;
-  extensions: string[];
-  mcpServers: string[];
-  apps: string[];
-  nativeCapabilities: string[];
-  interfaceCapabilities: string[];
-  agentControlSurface?: string | null;
-  riskLevel?: string | null;
-  error?: string | null;
-}
-
 // ---- Auto-archive ----------------------------------------------------------
 
 /** Unit for the auto-archive idle threshold. */
@@ -511,49 +469,6 @@ export const DEFAULT_AUTO_ARCHIVE_SETTINGS: AutoArchiveSettings = {
   deleteUnit: "days",
 };
 
-// ---- Skills (Agent Skills standard) ---------------------------------------
-
-/** One installed skill. The markdown (a SKILL.md with name/description
- *  frontmatter) lives on disk under `<app_data>/skills/<id>/`; enabled skills
- *  are materialised into pi's agent dir so the model can invoke them. Mirrors
- *  the Rust `SkillEntry` (backend/src/skills.rs). */
-export interface SkillEntry {
-  id: string;
-  name: string;
-  description: string;
-  enabled: boolean;
-  /** "import" (copied from a folder), "created" (written from the editor), or
-   *  "agent" (proposed by the background skill-review pass — lands disabled for
-   *  the user to review and turn on). */
-  source: string;
-  createdAt: number;
-  updatedAt: number;
-}
-
-/** The whole skills store: a master switch plus the installed entries. */
-export interface SkillState {
-  version: number;
-  /** Master switch — when off, no skill is loaded even if entries exist. */
-  enabled: boolean;
-  entries: SkillEntry[];
-}
-
-/** A skill auto-discovered from a user or repo `.agents/skills` dir. pi loads
- *  these automatically; cetus shows them read-only.
- *  Mirrors the Rust `DiscoveredSkill` (backend/src/skills.rs). */
-export interface DiscoveredSkill {
-  /** Stable id used by read/reveal commands. */
-  id: string;
-  name: string;
-  description: string;
-  /** `user` for the configured skills folder, `repo` for workspace `.agents/skills`. */
-  scope: "user" | "repo";
-  /** Absolute directory whose child folder contains this skill. */
-  root: string;
-  /** Absolute path to the skill's `SKILL.md`. */
-  path: string;
-}
-
 // ---- Slash commands -------------------------------------------------------
 
 /** A user-defined slash command — a reusable prompt snippet triggered by typing
@@ -578,127 +493,6 @@ export interface SlashCommandInput {
   name: string;
   description: string;
   prompt: string;
-}
-
-// ---- MCP servers -----------------------------------------------------------
-
-/** Transport for an MCP server: a local `stdio` command or a remote
- *  `http` (Streamable-HTTP / SSE) endpoint. */
-export type McpTransport = "stdio" | "http";
-
-/** One configured MCP server. Fields for the other transport are left empty.
- *  Mirrors the Rust `McpConnector` (backend/src/mcp.rs). */
-export interface McpConnector {
-  id: string;
-  name: string;
-  transport: McpTransport;
-  /** stdio: the executable + its args + extra env vars. */
-  command: string;
-  args: string[];
-  env: Record<string, string>;
-  /** http: the endpoint URL + any extra request headers. */
-  url: string;
-  headers: Record<string, string>;
-  /** http auth mode: "" (static headers) or "oauth" (mcporter runs the flow). */
-  auth: string;
-  oauthClientId: string;
-  oauthScope: string;
-  enabled: boolean;
-  createdAt: number;
-  updatedAt: number;
-}
-
-/** Create/update payload for an MCP server (server fills in ids + timestamps). */
-export interface McpConnectorInput {
-  name: string;
-  transport: McpTransport;
-  command: string;
-  args: string[];
-  env: Record<string, string>;
-  url: string;
-  headers: Record<string, string>;
-  auth: string;
-  oauthClientId: string;
-  oauthScope: string;
-  enabled: boolean;
-}
-
-/** mcporter `imports` sources cetus can pull discovered MCP servers from. */
-export type McpImportSource =
-  | "claude-code"
-  | "claude-desktop"
-  | "cursor"
-  | "vscode"
-  | "windsurf"
-  | "codex"
-  | "opencode";
-
-/** Opt-in loading of skills + MCP managed outside cetus. Mirrors Rust
- *  `DiscoverySettings` (backend/src/discovery.rs). */
-export interface DiscoverySettings {
-  /** Load SKILL.md folders from `skillsFolder` plus standard runtime roots. */
-  skillsLoadDiscovered: boolean;
-  /** Additional folder scanned for discovered skills (default ~/.agents/skills). */
-  skillsFolder: string;
-  /** Editor configs to import MCP servers from. */
-  mcpImports: McpImportSource[];
-}
-
-/** One MCP server an import source would pull in. Mirrors Rust `McpImportEntry`. */
-export interface McpImportEntry {
-  name: string;
-  detail: string;
-}
-
-/** One tool a connected server exposes. Mirrors Rust `McpToolInfo`. */
-export interface McpToolInfo {
-  name: string;
-  description: string | null;
-}
-
-/** Result of a `test_connector` handshake (initialize + tools/list). */
-export interface McpTestResult {
-  ok: boolean;
-  serverName: string | null;
-  serverVersion: string | null;
-  protocolVersion: string | null;
-  tools: McpToolInfo[];
-  error: string | null;
-}
-
-// ---- Persistent agent memory ----------------------------------------------
-
-export type MemorySource = "user" | "agent";
-
-/** One durable note injected into the agent's context every turn. Mirrors the
- *  Rust `MemoryEntry` (backend/src/memory.rs) and the memory.ts extension. */
-export interface MemoryEntry {
-  id: string;
-  content: string;
-  /** Optional free-text grouping label, or null. */
-  category: string | null;
-  /** Who authored it — the user (settings page) or the agent (manage_memory). */
-  source: MemorySource;
-  /** When false the entry is kept but not injected into context. */
-  enabled: boolean;
-  createdAt: number;
-  updatedAt: number;
-}
-
-/** The whole memory store: a master switch plus the entries. */
-export interface MemoryState {
-  version: number;
-  /** Master switch — when off, no memory is injected even if entries exist. */
-  enabled: boolean;
-  entries: MemoryEntry[];
-}
-
-/** Partial edit for `updateMemory`. Omit a field to leave it unchanged; pass
- *  `category: null` (or "") to clear the category. */
-export interface MemoryPatch {
-  content?: string;
-  category?: string | null;
-  enabled?: boolean;
 }
 
 /** Human-in-the-loop review lifecycle for a conversation. "pending" parks the
@@ -925,23 +719,8 @@ export type AppEvent =
   | { type: "automation_deleted"; id: string }
   // An automation fired and minted a conversation.
   | { type: "automation_fired"; automation: Automation; conversation: Conversation }
-  // Agent skills changed out-of-band (e.g. the agent's manage_skill tool).
-  // The Skills settings page reloads on this.
-  | { type: "skills_updated" }
-  // MCP servers changed out-of-band — the manage_mcp tool updated the MCP store.
-  | { type: "mcp_updated" }
   // Desktop sidebar workspaces changed — remote surfaces refresh their folder list.
   | { type: "workspaces_updated" }
-  // A live computer/browser-use step: the agent took an action on the user's
-  // behalf. Drives the in-chat "Controlling …" panel (AgentControlCard).
-  | {
-      type: "agent_step";
-      conversationId: string;
-      surface: "browser" | "computer";
-      action: string;
-      highlightedIndex?: number;
-      screenshotJpeg?: string;
-    }
   // A coordinator's thread tool (coordinator-tools extension) is asking the
   // frontend, which owns sessions, to start / message / list / read / stop one
   // of its threads. Answered with extensionUiRespond({ value }).

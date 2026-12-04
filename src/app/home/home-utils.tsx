@@ -188,12 +188,6 @@ export interface BrowserAnnotationEvent {
   rect?: { x: number; y: number; width: number; height: number } | null;
 }
 
-export interface BrowserControlEvent {
-  conversationId?: string;
-  op: "open";
-  url: string;
-}
-
 export function browserAnnotationMessage(p: BrowserAnnotationEvent): string {
   const lines = ["@Browser 页面批注", "", `URL: ${p.url}`];
   if (p.title) lines.push(`页面标题: ${p.title}`);

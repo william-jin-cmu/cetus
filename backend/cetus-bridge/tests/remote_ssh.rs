@@ -37,7 +37,7 @@ async fn remote_ssh_pi_rpc_runs_and_syncs_session() {
     write_executable(&fake_bin.join("ssh"), &fake_ssh_script());
     write_executable(&local_pi.join("pi"), &fake_pi_script());
     std::fs::write(
-        local_pi.join("cetus-extensions").join("memory.ts"),
+        local_pi.join("cetus-extensions").join("request-review.ts"),
         "export {};",
     )
     .unwrap();

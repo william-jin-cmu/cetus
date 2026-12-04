@@ -4,7 +4,6 @@ import { useCallback, useMemo, useRef, useState } from "react";
 import { ArtifactNavProvider } from "@/components/chat/artifact-view";
 import type { RuntimeSwitchTarget } from "@/components/chat/backend-picker";
 import { MessageListBoundary } from "@/components/chat/message-list-boundary";
-import { AgentControlCard } from "@/components/chat/agent-control-card";
 import { CliControlCard } from "@/components/chat/cli-control-card";
 import { WallpaperFrame } from "@/components/chat/wallpaper-frame";
 import { GlyphBackdrop } from "@/components/chat/glyph-backdrop";
@@ -308,7 +307,6 @@ export function ChatPane({
             <CompactionBar reason={compaction.reason} />
           ) : null}
           {convId ? <CliControlCard convId={convId} /> : null}
-          {convId ? <AgentControlCard conversationId={convId} /> : null}
           <QueuedMessages
             items={queued ?? []}
             onSteer={onSteerQueued}

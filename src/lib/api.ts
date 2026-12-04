@@ -8,7 +8,6 @@ import {
   remoteUnsupported,
 } from "@/lib/remote-hosts";
 import type {
-  AgentSettings,
   AppEvent,
   AutoArchiveSettings,
   Automation,
@@ -17,24 +16,12 @@ import type {
   BashResult,
   Conversation,
   CoordinatorRegistry,
-  DiscoverySettings,
-  McpImportEntry,
   CustomProvider,
   CustomProviderView,
   ExtensionUIResponseBody,
-  McpConnector,
-  McpConnectorInput,
-  McpTestResult,
-  MemoryEntry,
-  MemoryPatch,
-  MemoryState,
   ModelChoice,
   PiEvent,
   PiMessage,
-  PluginEntry,
-  SkillEntry,
-  SkillState,
-  DiscoveredSkill,
   SlashCommand,
   SlashCommandInput,
   QuickLaunchPayload,
@@ -525,46 +512,9 @@ export const api = {
   runAutomationNow: (id: string) =>
     invoke<Conversation>("run_automation_now", { id }),
 
-  // Persistent agent memory -------------------------------------------------
-  /** The full memory store: master switch + entries (newest decisions and all). */
-  listMemories: () => invoke<MemoryState>("list_memories"),
-  /** Add a user-authored memory; returns the created entry. */
-  createMemory: (content: string, category?: string | null) =>
-    invoke<MemoryEntry>("create_memory", {
-      content,
-      category: category ?? null,
-    }),
-  /** Patch an entry. Omitted fields stay as-is; `category: null`/"" clears it. */
-  updateMemory: (id: string, patch: MemoryPatch) =>
-    invoke<MemoryEntry>("update_memory", {
-      id,
-      // null → "leave unchanged" on the Rust side; "" → clear the category.
-      content: patch.content ?? null,
-      category: patch.category === undefined ? null : (patch.category ?? ""),
-      enabled: patch.enabled === undefined ? null : patch.enabled,
-    }),
-  deleteMemory: (id: string) => invoke<void>("delete_memory", { id }),
-  /** Flip the master switch for memory injection. */
-  setMemoryEnabled: (enabled: boolean) =>
-    invoke<void>("set_memory_enabled", { enabled }),
-  /** Delete every entry (the master switch is left untouched). */
-  clearMemories: () => invoke<void>("clear_memories"),
-
   // Mirror the resolved UI locale into the backend so it can anchor the
   // conversation system prompt to a concrete reply language. Fire-and-forget.
   setUiLocale: (locale: string) => invoke<void>("set_ui_locale", { locale }),
-
-  // Computer & Browser control (agent control) ----------------------------
-  getAgentSettings: () => invoke<AgentSettings>("get_agent_settings"),
-  setAgentSettings: (settings: AgentSettings) =>
-    invoke<void>("set_agent_settings", { settings }),
-  agentStop: (convId: string) => invoke<void>("agent_stop", { convId }),
-  listPlugins: () => invoke<PluginEntry[]>("list_plugins"),
-  setPluginEnabled: (id: string, enabled: boolean) =>
-    invoke<void>("set_plugin_enabled", { id, enabled }),
-  importPlugin: (path: string) => invoke<PluginEntry>("import_plugin", { path }),
-  revealPlugin: (id: string) => invoke<void>("reveal_plugin", { id }),
-  deletePlugin: (id: string) => invoke<void>("delete_plugin", { id }),
 
   // Custom model providers (Settings -> Models) ----------------------------
   listCustomProviders: () =>
@@ -580,32 +530,6 @@ export const api = {
     invoke<AutoArchiveSettings>("get_auto_archive_settings"),
   setAutoArchiveSettings: (settings: AutoArchiveSettings) =>
     invoke<void>("set_auto_archive_settings", { settings }),
-
-  // Skills (Agent Skills standard) ----------------------------------------
-  /** The whole skills store: master switch + installed entries. */
-  listSkills: () => invoke<SkillState>("list_skills"),
-  /** Flip the master switch for skill loading. */
-  setSkillsEnabled: (enabled: boolean) =>
-    invoke<void>("set_skills_enabled", { enabled }),
-  /** Install a skill from a folder containing a SKILL.md; returns the entry. */
-  importSkill: (path: string) => invoke<SkillEntry>("import_skill", { path }),
-  /** Create a skill from a name + description + markdown body. */
-  createSkill: (name: string, description: string, body: string) =>
-    invoke<SkillEntry>("create_skill", { name, description, body }),
-  setSkillEnabled: (id: string, enabled: boolean) =>
-    invoke<SkillEntry>("set_skill_enabled", { id, enabled }),
-  deleteSkill: (id: string) => invoke<void>("delete_skill", { id }),
-  /** Open the skill's folder in the OS file browser. */
-  revealSkill: (id: string) => invoke<void>("reveal_skill", { id }),
-  /** Skills auto-loaded from the global `~/.agents/skills` dir (read-only). */
-  listDiscoveredSkills: () =>
-    invoke<DiscoveredSkill[]>("list_discovered_skills"),
-  /** Read a discovered skill's full SKILL.md for in-app rendering. */
-  readDiscoveredSkill: (id: string) =>
-    invoke<string>("read_discovered_skill", { id }),
-  /** Open a discovered skill's folder in the OS file browser. */
-  revealDiscoveredSkill: (id: string) =>
-    invoke<void>("reveal_discovered_skill", { id }),
 
   // Slash commands (local prompt snippets) --------------------------------
   /** All user-defined slash commands, sorted by name. */
@@ -623,29 +547,6 @@ export const api = {
     invoke<SlashCommand>("upsert_slash_command", { input }),
   deleteSlashCommand: (id: string) =>
     invoke<void>("delete_slash_command", { id }),
-
-  // MCP servers ------------------------------------------------------------
-  listConnectors: () => invoke<McpConnector[]>("list_connectors"),
-  addConnector: (input: McpConnectorInput) =>
-    invoke<McpConnector>("add_connector", { input }),
-  updateConnector: (id: string, input: McpConnectorInput) =>
-    invoke<McpConnector>("update_connector", { id, input }),
-  setConnectorEnabled: (id: string, enabled: boolean) =>
-    invoke<McpConnector>("set_connector_enabled", { id, enabled }),
-  removeConnector: (id: string) => invoke<void>("remove_connector", { id }),
-  /** Run a real MCP initialize + tools/list handshake against the config. */
-  testConnector: (input: McpConnectorInput) =>
-    invoke<McpTestResult>("test_connector", { input }),
-  /** Run the OAuth flow for an HTTP MCP server via mcporter (opens a browser). */
-  authorizeConnector: (input: McpConnectorInput) =>
-    invoke<string>("authorize_connector", { input }),
-  getDiscoverySettings: () =>
-    invoke<DiscoverySettings>("get_discovery_settings"),
-  setDiscoverySettings: (settings: DiscoverySettings) =>
-    invoke<void>("set_discovery_settings", { settings }),
-  /** Preview the MCP servers an import source would pull in (no connect). */
-  previewMcpImport: (source: string) =>
-    invoke<McpImportEntry[]>("preview_mcp_import", { source }),
 
   // Quick launcher ---------------------------------------------------------
   getQuickSettings: () => invoke<QuickSettings>("get_quick_settings"),
@@ -781,7 +682,6 @@ export const api = {
   testEval: (js: string, label?: string) =>
     invoke<void>("test_eval", { js, label: label ?? null }),
   testScreenshot: () => invoke<QuickScreenshot>("test_screenshot"),
-  testAx: (request: unknown) => invoke<unknown>("test_ax", { request }),
   testDom: (op: DevtestDomOp, args?: DevtestDomArgs) =>
     invoke<unknown>("test_dom", {
       op,

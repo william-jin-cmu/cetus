@@ -50,20 +50,6 @@ pub async fn test_screenshot(
         .ok_or_else(|| "no screenshot — grant Screen Recording permission".to_string())
 }
 
-/// Drive cetus's own native AX/automation helper. The `request` JSON is passed
-/// straight through to the helper (see `cua::CuaRuntime::request_blocking`),
-/// letting the bridge exercise the native AX tree / automation pipeline.
-#[host::command]
-pub async fn test_ax(state: State<'_, AppState>, request: Value) -> Result<Value, String> {
-    let cua = state.cua.clone();
-    let app_data_dir = state.app_data_dir.clone();
-    // request_blocking shells out to the helper synchronously, so run it off the
-    // async runtime's worker threads.
-    tokio::task::spawn_blocking(move || cua.request_blocking(&app_data_dir, &request))
-        .await
-        .map_err(|e| format!("ax task failed: {e}"))
-}
-
 /// Eval arbitrary JS in the webview. Fire-and-forget: the host's `eval` returns
 /// no value, so this resolves as soon as the JS is dispatched. Use `test_dom`
 /// with the `eval` op if you need a value back.
@@ -174,34 +160,6 @@ fn op_screenshot() -> Result<crate::quick::Screenshot, String> {
         .ok_or_else(|| "no screenshot — grant Screen Recording permission".to_string())
 }
 
-/// `ax` op — drive the native AX/automation helper (shared by `test_ax`).
-/// `request_blocking` shells out synchronously, so run it off the worker threads.
-async fn op_ax(state: &AppState, request: Value) -> Result<Value, String> {
-    let cua = state.cua.clone();
-    let app_data_dir = state.app_data_dir.clone();
-    tokio::task::spawn_blocking(move || cua.request_blocking(&app_data_dir, &request))
-        .await
-        .map_err(|e| format!("ax task failed: {e}"))
-}
-
-async fn op_computer_observe(state: &AppState, mut request: Value) -> Result<Value, String> {
-    if request.get("op").is_none() {
-        request["op"] = json!("dump");
-    }
-    let include_screenshot = request
-        .get("includeScreenshot")
-        .and_then(|v| v.as_bool())
-        .unwrap_or(false);
-    let mut reply = op_ax(state, request).await?;
-    if include_screenshot && reply.get("ok").and_then(|v| v.as_bool()) == Some(true) {
-        match op_screenshot() {
-            Ok(shot) => reply["screenshotJpeg"] = json!(shot.data),
-            Err(e) => reply["screenshotError"] = json!(e),
-        }
-    }
-    Ok(reply)
-}
-
 /// Open the Browser surface's top-level webview window through the same path the
 /// frontend command uses. Dev-only, for validating the browser surface without
 /// needing a manual click in the app shell.
@@ -217,19 +175,6 @@ async fn op_browser_open(app: &AppHandle, state: &AppState, url: String) -> Resu
 fn op_browser_annotate(app: &AppHandle, payload: Value) -> Result<Value, String> {
     app.emit_to("main", "browser-annotation", payload)
         .map_err(|e| e.to_string())?;
-    Ok(json!({}))
-}
-
-fn op_browser_visible_open(app: &AppHandle, url: String) -> Result<Value, String> {
-    app.emit_to(
-        "main",
-        "browser-control-request",
-        json!({
-            "op": "open",
-            "url": url
-        }),
-    )
-    .map_err(|e| e.to_string())?;
     Ok(json!({}))
 }
 
@@ -321,22 +266,6 @@ fn op_webviews(app: &AppHandle) -> Value {
         })
         .collect::<Vec<_>>();
     json!({ "webviews": webviews })
-}
-
-fn op_agent_settings(state: &AppState, settings: Option<Value>) -> Result<Value, String> {
-    if let Some(settings) = settings {
-        let mut current = crate::agent::load_settings(&state.store);
-        if let Some(browser) = settings.get("browser").and_then(|v| v.as_bool()) {
-            current.browser = browser;
-        }
-        if let Some(computer) = settings.get("computer").and_then(|v| v.as_bool()) {
-            current.computer = computer;
-        }
-        crate::agent::save_settings(&state.store, &current).map_err(|e| e.to_string())?;
-        crate::agent::export_enabled(&state.store);
-        crate::mcp::export_config(&state.app_data_dir, &state.store);
-    }
-    serde_json::to_value(crate::agent::load_settings(&state.store)).map_err(|e| e.to_string())
 }
 
 async fn op_agent_prompt(
@@ -621,22 +550,6 @@ async fn dispatch(app: &AppHandle, req: &Value) -> Value {
             op_screenshot().and_then(|shot| serde_json::to_value(shot).map_err(|e| e.to_string()))
         }
 
-        "ax" => match req.get("request").cloned() {
-            Some(request) => {
-                let state = app.state::<AppState>();
-                op_ax(&state, request).await
-            }
-            None => Err("ax requires `request`".to_string()),
-        },
-
-        "computerObserve" => match req.get("request").cloned() {
-            Some(request) => {
-                let state = app.state::<AppState>();
-                op_computer_observe(&state, request).await
-            }
-            None => Err("computerObserve requires `request`".to_string()),
-        },
-
         "browserOpen" => match s("url") {
             Some(url) => {
                 let state = app.state::<AppState>();
@@ -671,11 +584,6 @@ async fn dispatch(app: &AppHandle, req: &Value) -> Value {
             None => Err("browserAnnotate requires `payload`".to_string()),
         },
 
-        "browserVisibleOpen" => match s("url") {
-            Some(url) => op_browser_visible_open(app, url),
-            None => Err("browserVisibleOpen requires `url`".to_string()),
-        },
-
         "webviews" => Ok(op_webviews(app)),
 
         "webviewShot" => {
@@ -685,11 +593,6 @@ async fn dispatch(app: &AppHandle, req: &Value) -> Value {
                 s("path").unwrap_or_else(|| "/tmp/cetus-webview.png".to_string()),
             )
             .await
-        }
-
-        "agentSettings" => {
-            let state = app.state::<AppState>();
-            op_agent_settings(&state, req.get("settings").cloned())
         }
 
         "agentPrompt" => match s("text") {

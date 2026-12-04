@@ -386,11 +386,7 @@ async fn create_conversation(
 
     let id = Uuid::new_v4().to_string();
     let env = secrets::load_env();
-    let mut runtime_config = crate::prompts::cetus_runtime_config(None);
-    if let Some(pi_dir) = ctx.pi_bin.parent() {
-        runtime_config.plugin_extensions =
-            crate::plugins::bridge_plugin_extensions(pi_dir, &ctx.store);
-    }
+    let runtime_config = crate::prompts::cetus_runtime_config(None);
     let event_sink = Arc::new(crate::host_bridge::HostEventSink::new(ctx.handle.clone()));
     let task_spawner = Arc::new(crate::host_bridge::HostTaskSpawner);
     let pi = Arc::new(

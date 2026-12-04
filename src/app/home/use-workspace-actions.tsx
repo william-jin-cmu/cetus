@@ -97,26 +97,6 @@ export function useWorkspaceActions({
     }
   }
 
-  function normalizeVisibleBrowserUrl(raw: string): string {
-    const trimmed = raw.trim();
-    if (!trimmed) return "about:blank";
-    if (/^(https?:|file:|about:)/i.test(trimmed)) return trimmed;
-    if (/^(localhost|127\.0\.0\.1|\[::1\])(?::\d+)?(\/|$)/i.test(trimmed)) {
-      return `http://${trimmed}`;
-    }
-    return `https://${trimmed}`;
-  }
-
-  function browserStateForUrl(url: string): BrowserViewState {
-    return {
-      ...createBrowserViewState(),
-      address: url,
-      url,
-      history: [url],
-      historyIndex: 0,
-    };
-  }
-
   function updateWorkspaceDock(
     layout: WorkspaceDockKey,
     updater: (dock: WorkspaceDockState) => WorkspaceDockState,
@@ -350,47 +330,6 @@ export function useWorkspaceActions({
           : tab,
       ),
     );
-  }
-
-  function openVisibleBrowser(urlRaw: string, conversationId?: string | null) {
-    const url = normalizeVisibleBrowserUrl(urlRaw);
-    const { tabs, activeId, update } = workspaceRefs("side", conversationId);
-    const activeBrowser = tabs.find(
-      (tab) => tab.id === activeId && tab.kind === "browser",
-    );
-    const target = activeBrowser ?? tabs.find((tab) => tab.kind === "browser");
-    if (target) {
-      const state = browserStateForUrl(url);
-      update((current) => ({
-        ...current,
-        tabs: current.tabs.map((tab) =>
-          tab.id === target.id
-            ? {
-                ...tab,
-                title: browserTitle(url, tab.title),
-                browserState: state,
-              }
-            : tab,
-        ),
-        activeId: target.id,
-        open: true,
-      }));
-      return;
-    }
-
-    const count = tabs.filter((tab) => tab.kind === "browser").length + 1;
-    const tab: WorkspaceTab = {
-      id: `browser-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`,
-      kind: "browser",
-      title: browserTitle(url, workspaceTitle("browser", count)),
-      browserState: browserStateForUrl(url),
-    };
-    update((current) => ({
-      ...current,
-      tabs: [...current.tabs, tab],
-      activeId: tab.id,
-      open: true,
-    }));
   }
 
   function closeWorkspaceTab(layout: WorkspaceLayout, id: string) {
@@ -673,7 +612,6 @@ export function useWorkspaceActions({
     toggleTerminalPanel,
     openWorkspaceTab,
     closeWorkspaceTab,
-    openVisibleBrowser,
     openTerminalWithCommand,
     openWorkspacePanelLayout,
     renderWorkspaceDock,

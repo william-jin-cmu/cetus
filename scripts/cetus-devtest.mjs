@@ -65,10 +65,6 @@ const OPS = new Set([
   "ping",
   "eval",
   "screenshot",
-  "ax",
-  "computerObserve",
-  "chromeHostSelfTest",
-  "chromeStatus",
   "dom",
   "find",
   "click",
@@ -79,9 +75,7 @@ const OPS = new Set([
   "browserPanelOpen",
   "browserPanelClose",
   "browserAnnotate",
-  "browserVisibleOpen",
   "webviews",
-  "agentSettings",
   "agentPrompt",
 ]);
 
@@ -143,32 +137,12 @@ function buildRequest(op, args) {
     req.op = args.op;
   }
 
-  // AX/computer ops take a raw JSON request via --request.
-  if (op === "ax" || op === "computerObserve") {
-    if (args.request === undefined) {
-      fail(`${op} requires --request '{"op":"dump"}'`);
-    }
-    try {
-      req.request = JSON.parse(args.request);
-    } catch (e) {
-      fail(`--request is not valid JSON: ${e.message}`);
-    }
-  }
-
   if (op === "browserAnnotate") {
     if (args.payload === undefined) {
       fail('browserAnnotate requires --payload \'{"url":"...","title":"...","xPct":50,"yPct":50,"note":"..."}\'');
     }
     try {
       req.payload = JSON.parse(args.payload);
-    } catch (e) {
-      fail(`--payload is not valid JSON: ${e.message}`);
-    }
-  }
-
-  if (op === "agentSettings" && args.payload !== undefined) {
-    try {
-      req.settings = JSON.parse(args.payload);
     } catch (e) {
       fail(`--payload is not valid JSON: ${e.message}`);
     }

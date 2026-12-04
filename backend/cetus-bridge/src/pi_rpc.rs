@@ -552,41 +552,8 @@ fn spawn_process(
             pi_dir,
             bin.parent(),
             &config.extensions,
-            &config.plugin_extensions.owned_extension_names,
             remote.is_some(),
         );
-        for p in &config.plugin_extensions.extension_paths {
-            if remote.is_some() {
-                tracing::warn!(
-                    "skipping plugin pi extension {} for remote SSH runtime; plugin extensions must be installed in the remote pi tree",
-                    p.display()
-                );
-            } else if p.is_file() {
-                tracing::info!("loading plugin pi extension {}", p.display());
-                command.arg("--extension").arg(p);
-            } else {
-                tracing::warn!("plugin pi extension {} missing", p.display());
-            }
-        }
-        if !config.plugin_extensions.extension_paths.is_empty() {
-            let from = config
-                .plugin_extensions
-                .runtime_dir
-                .as_ref()
-                .map(|p| p.display().to_string())
-                .unwrap_or_else(|| "(runtime dir unavailable)".to_string());
-            tracing::info!(
-                "loaded {} enabled plugin extension(s) from {}",
-                config.plugin_extensions.extension_paths.len(),
-                from
-            );
-        }
-        if !config.plugin_extensions.enabled_summaries.is_empty() {
-            tracing::info!(
-                "enabled plugins: {:?}",
-                config.plugin_extensions.enabled_summaries
-            );
-        }
     }
 
     if let Some(remote) = &remote {
@@ -707,7 +674,6 @@ fn append_owned_extensions(
     pi_dir: &Path,
     local_pi_dir: Option<&Path>,
     config: &crate::bridge::ExtensionLoadConfig,
-    plugin_owned: &std::collections::BTreeSet<String>,
     is_remote: bool,
 ) {
     let ext_dir = pi_dir.join(config.directory_name);
@@ -725,10 +691,6 @@ fn append_owned_extensions(
                 .flatten()
                 .map(|entry| entry.path())
                 .filter(|p| p.extension().and_then(|s| s.to_str()) == Some("ts"))
-                .filter(|p| match p.file_name().and_then(|s| s.to_str()) {
-                    Some(name) => !plugin_owned.contains(name),
-                    None => true,
-                })
                 .collect();
             paths.sort();
             let names: std::collections::HashSet<&str> = paths
@@ -755,8 +717,8 @@ fn append_owned_extensions(
             if paths.is_empty() {
                 tracing::error!(
                     "no pi extensions loaded from {} — cetus's own tools \
-                     (automations, memory, skills, MCP connectors) are ALL \
-                     missing; the agent will silently degrade. Rebuild with \
+                     (automations, review, artifacts) are ALL missing; \
+                     the agent will silently degrade. Rebuild with \
                      scripts/build-pi-sidecar.sh and restart.",
                     ext_dir.display()
                 );
@@ -1009,42 +971,10 @@ fn route_host_tunnel(
                 );
             }
         }
-        crate::bridge::HostTunnelKind::Mcp
-        | crate::bridge::HostTunnelKind::Skill
-        | crate::bridge::HostTunnelKind::Coordinator => {
-            // The MCP/skill tools tunnel store mutations through sentinel
-            // ctx.ui.input calls. Route them to the Rust handlers so they mutate
-            // host state and reply, never reaching the dialog host.
-            if let (Some(conv), Some(id)) = (
-                conversation_id.clone(),
-                value.get("id").and_then(|v| v.as_str()).map(String::from),
-            ) {
-                let params = crate::bridge::tunnel_params(&value);
-                emit_runtime_event(
-                    sink,
-                    RuntimeEvent::HostTunnelRequest {
-                        conversation_id: conv,
-                        request_id: id,
-                        kind,
-                        params,
-                    },
-                );
-            } else {
-                emit_runtime_event(
-                    sink,
-                    RuntimeEvent::Protocol {
-                        conversation_id: conversation_id.clone(),
-                        event: value,
-                    },
-                );
-            }
-        }
-        crate::bridge::HostTunnelKind::AgentStep
-        | crate::bridge::HostTunnelKind::Cua
-        | crate::bridge::HostTunnelKind::Browser => {
-            // A cetus agent-control extension (browser-use / computer-use) tunnels a
-            // live step or a native accessibility call through a sentinel
-            // ctx.ui.input. Route it to the agent module instead of the dialog host.
+        crate::bridge::HostTunnelKind::Coordinator => {
+            // The coordinator tools tunnel thread operations through sentinel
+            // ctx.ui.input calls. Route them to the host handler instead of the
+            // dialog host.
             if let (Some(conv), Some(id)) = (
                 conversation_id.clone(),
                 value.get("id").and_then(|v| v.as_str()).map(String::from),

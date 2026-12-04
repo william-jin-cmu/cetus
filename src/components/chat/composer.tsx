@@ -468,7 +468,6 @@ export function Composer({
   } | null>(null);
   const catalogCheckedAtRef = useRef(new Map<string, number>());
   const [slashCommands, setSlashCommands] = useState<SlashItem[]>([]);
-  const [slashSkills, setSlashSkills] = useState<SlashItem[]>([]);
   const [slashOpen, setSlashOpen] = useState(false);
   const [slashStart, setSlashStart] = useState(0);
   const [slashQuery, setSlashQuery] = useState("");
@@ -549,24 +548,19 @@ export function Composer({
     [t],
   );
 
-  // Pull commands + skills when the menu opens (so settings edits show up
-  // without a remount). Skills = enabled library skills + globally discovered
-  // ones, matching what the agent actually loads.
+  // Pull local slash commands + any cached runtime catalog when the menu opens
+  // (so settings edits show up without a remount).
   useEffect(() => {
     if (!slashOpen) return;
     let alive = true;
     (async () => {
       try {
-        const [commands, skillState, discovered, discovery, cachedNative] =
-          await Promise.all([
-            api.listSlashCommands(),
-            api.listSkills(),
-            api.listDiscoveredSkills(),
-            api.getDiscoverySettings(),
-            conversationId
-              ? api.getCliCommands(conversationId)
-              : Promise.resolve([]),
-          ]);
+        const [commands, cachedNative] = await Promise.all([
+          api.listSlashCommands(),
+          conversationId
+            ? api.getCliCommands(conversationId)
+            : Promise.resolve([]),
+        ]);
         if (!alive) return;
         // cli_commands is also streamed live, but the Rust-side snapshot
         // survives renderer/HMR reloads and closes the startup-listener race.
@@ -589,26 +583,6 @@ export function Composer({
             commandId: c.id,
           })),
         );
-        const libs = skillState.enabled
-          ? skillState.entries.filter((e) => e.enabled)
-          : [];
-        const seen = new Set<string>();
-        const skills: SlashItem[] = [];
-        const loadedDiscovered = discovery.skillsLoadDiscovered
-          ? discovered
-          : [];
-        for (const s of [...libs, ...loadedDiscovered]) {
-          const key = s.name.toLowerCase();
-          if (seen.has(key)) continue;
-          seen.add(key);
-          skills.push({
-            kind: "skill",
-            id: s.id,
-            name: s.name,
-            description: s.description,
-          });
-        }
-        setSlashSkills(skills);
       } catch {
         // Slash menu is a convenience — a load failure just leaves it empty.
       }
@@ -755,11 +729,8 @@ export function Composer({
     if (backend !== "pi") {
       return byKind([...native.filter(match), ...slashCommands.filter(match)]);
     }
-    return byKind([
-      ...slashCommands.filter(match),
-      ...slashSkills.filter(match),
-    ]);
-  }, [slashCommands, slashSkills, slashQuery, backend, nativeCommands, probed]);
+    return byKind([...slashCommands.filter(match)]);
+  }, [slashCommands, slashQuery, backend, nativeCommands, probed]);
 
   const slashVisible = slashOpen && slashItems.length > 0;
   const slashIdx = Math.min(slashActive, slashItems.length - 1);

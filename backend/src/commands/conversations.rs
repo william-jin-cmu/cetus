@@ -504,7 +504,6 @@ pub async fn purge_conversation(state: &AppState, id: &str) -> CmdResult<()> {
     state.kill_claude_session(&id);
     state.kill_codex_session(&id);
     state.kill_acp_session(&id);
-    state.remove_conv_agent(&id);
     // CLI-backend leftovers: the git worktree (its branch survives so finished
     // work isn't lost), the persisted transcript, and on-disk attachments.
     // All no-ops for pi conversations.

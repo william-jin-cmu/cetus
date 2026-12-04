@@ -62,14 +62,6 @@ cd "$WORK/package"
 echo "→ Installing runtime deps with bun..."
 bun install "${INSTALL_ARGS[@]+${INSTALL_ARGS[@]}}" --silent
 
-# MCP client used by cetus-extensions/mcp-bridge.ts to connect user-configured
-# MCP servers ("Connectors") and expose their tools to the agent. Installed into
-# this tree's node_modules so pi's jiti extension loader can resolve `import
-# "mcporter"` from <bindir>/cetus-extensions/. Pinned; runs under pi's bun runtime.
-MCPORTER_VERSION="0.11.3"
-echo "→ Adding mcporter@$MCPORTER_VERSION (MCP bridge dependency)..."
-bun add "${INSTALL_ARGS[@]+${INSTALL_ARGS[@]}}" "mcporter@$MCPORTER_VERSION" --silent
-
 echo "→ Compiling single-file binary..."
 bun build --compile "${BUILD_ARGS[@]+${BUILD_ARGS[@]}}" ./dist/bun/cli.js --outfile "$PI_FILENAME"
 
@@ -109,13 +101,6 @@ CETUS_EXT_SRC="$REPO_ROOT/backend/$EXT_DIR_NAME"
 if [ -d "$CETUS_EXT_SRC" ]; then
   cp -R "$CETUS_EXT_SRC" "$DEST_DIR/$EXT_DIR_NAME"
   echo "→ $EXT_DIR_NAME overlaid ($(ls "$CETUS_EXT_SRC" | wc -l | tr -d ' ') file(s))"
-fi
-
-PLUGIN_DIR_NAME="cetus-plugins"
-CETUS_PLUGIN_SRC="$REPO_ROOT/backend/$PLUGIN_DIR_NAME"
-if [ -d "$CETUS_PLUGIN_SRC" ]; then
-  cp -R "$CETUS_PLUGIN_SRC" "$DEST_DIR/$PLUGIN_DIR_NAME"
-  echo "→ $PLUGIN_DIR_NAME overlaid ($(find "$CETUS_PLUGIN_SRC" -name plugin.json | wc -l | tr -d ' ') plugin(s))"
 fi
 
 # Harden pi-ai's request-side message conversion. Every provider routes its

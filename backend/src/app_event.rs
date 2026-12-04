@@ -49,36 +49,9 @@ pub enum AppEvent {
         automation: Box<crate::automation::Automation>,
         conversation: crate::store::Conversation,
     },
-    /// Agent skills changed out-of-band. The Skills settings page reloads the
-    /// store when it sees this.
-    SkillsUpdated,
-    /// MCP servers changed out-of-band. The MCP settings page reloads the store
-    /// when it sees this.
-    McpUpdated,
     /// Desktop sidebar workspaces changed. Remote surfaces refresh their
     /// folder list when they see this.
     WorkspacesUpdated,
-    /// One browser/computer-use action executed for the frontend's agent-control
-    /// card. The model never receives this; it is for the human watcher only.
-    AgentStep {
-        #[serde(rename = "conversationId")]
-        conversation_id: String,
-        surface: String,
-        action: String,
-        #[serde(rename = "highlightedIndex", skip_serializing_if = "Option::is_none")]
-        highlighted_index: Option<u32>,
-        #[serde(rename = "screenshotJpeg", skip_serializing_if = "Option::is_none")]
-        screenshot_jpeg: Option<String>,
-    },
-    /// Internal: an agent-control extension is tunneling a request to the host.
-    AgentControlRequest {
-        #[serde(rename = "conversationId")]
-        conversation_id: String,
-        #[serde(rename = "requestId")]
-        request_id: String,
-        kind: String,
-        params: Value,
-    },
     /// Internal: the automation-tools extension is asking the host to create,
     /// list, or update a scheduled automation on the agent's behalf.
     AutomationToolRequest {
@@ -92,24 +65,6 @@ pub enum AppEvent {
     /// sessions) to start, message, list, read, or stop one of its threads.
     /// Answered with `extension_ui_respond`.
     CoordinatorToolRequest {
-        #[serde(rename = "conversationId")]
-        conversation_id: String,
-        #[serde(rename = "requestId")]
-        request_id: String,
-        params: Value,
-    },
-    /// Internal: the skill-tools extension is asking the host to create, list,
-    /// update, or delete a skill on the agent's behalf.
-    SkillToolRequest {
-        #[serde(rename = "conversationId")]
-        conversation_id: String,
-        #[serde(rename = "requestId")]
-        request_id: String,
-        params: Value,
-    },
-    /// Internal: the MCP tools extension is asking the host to create, list,
-    /// update, enable/disable, or remove an MCP server on the agent's behalf.
-    McpToolRequest {
         #[serde(rename = "conversationId")]
         conversation_id: String,
         #[serde(rename = "requestId")]
@@ -156,29 +111,11 @@ impl From<crate::bridge::RuntimeEvent> for AppEvent {
                     request_id,
                     params,
                 },
-                HostTunnelKind::Mcp => Self::McpToolRequest {
-                    conversation_id,
-                    request_id,
-                    params,
-                },
-                HostTunnelKind::Skill => Self::SkillToolRequest {
-                    conversation_id,
-                    request_id,
-                    params,
-                },
                 HostTunnelKind::Coordinator => Self::CoordinatorToolRequest {
                     conversation_id,
                     request_id,
                     params,
                 },
-                HostTunnelKind::AgentStep | HostTunnelKind::Cua | HostTunnelKind::Browser => {
-                    Self::AgentControlRequest {
-                        conversation_id,
-                        request_id,
-                        kind: kind.agent_control_label().unwrap_or("unknown").to_string(),
-                        params,
-                    }
-                }
             },
         }
     }
@@ -227,23 +164,6 @@ mod tests {
                 assert_eq!(conversation_id, "conv-1");
                 assert_eq!(request_id, "req-1");
                 assert_eq!(params["op"], "list");
-            }
-            other => panic!("unexpected event: {other:?}"),
-        }
-    }
-
-    #[test]
-    fn maps_agent_control_tunnel_kind_to_string_label() {
-        let event = AppEvent::from(RuntimeEvent::HostTunnelRequest {
-            conversation_id: "conv-1".to_string(),
-            request_id: "req-1".to_string(),
-            kind: HostTunnelKind::Browser,
-            params: json!({ "url": "https://example.com" }),
-        });
-
-        match event {
-            AppEvent::AgentControlRequest { kind, .. } => {
-                assert_eq!(kind, "browser");
             }
             other => panic!("unexpected event: {other:?}"),
         }

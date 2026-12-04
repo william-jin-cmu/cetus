@@ -19,11 +19,7 @@ import { GeneralSection } from "./sections/general";
 import { RuntimesSection } from "./sections/runtimes";
 import { RemoteSection } from "./sections/remote";
 import { ModelsSection } from "./sections/models";
-import { MemorySection } from "./sections/memory";
-import { SkillsSection } from "./sections/skills";
 import { SlashCommandsSection } from "./sections/slash-commands";
-import { ConnectorsSection } from "./sections/connectors";
-import { PluginsSection } from "./sections/plugins";
 import { NotificationsSection } from "./sections/notifications";
 import { PermissionsSection } from "./sections/permissions";
 import { AppearanceSection } from "./sections/appearance";
@@ -38,11 +34,7 @@ type SectionId =
   | "runtimes"
   | "remote"
   | "models"
-  | "memory"
-  | "skills"
   | "slash-commands"
-  | "connectors"
-  | "plugins"
   | "notifications"
   | "permissions"
   | "appearance"
@@ -78,11 +70,7 @@ const SECTION_GROUPS: { labelKey: string; sections: Section[] }[] = [
     labelKey: "group.intelligence",
     sections: [
       { id: "models", labelKey: "nav.models" },
-      { id: "memory", labelKey: "nav.memory" },
-      { id: "skills", labelKey: "nav.skills" },
       { id: "slash-commands", labelKey: "nav.slash-commands" },
-      { id: "connectors", labelKey: "nav.connectors" },
-      { id: "plugins", labelKey: "nav.plugins" },
     ],
   },
   {
@@ -104,7 +92,6 @@ const SEARCH_PREFIXES: Partial<Record<SectionId, string[]>> = {
   runtimes: ["runtimes.", "general.cli"],
   models: ["models.", "apiKeys."],
   "slash-commands": ["slashCmd."],
-  connectors: ["connectors.", "discovery."],
   "keyboard-shortcuts": ["keyboard."],
   screen: ["screen.", "ambient."],
   archived: ["archived.", "autoArchive.", "autoDelete."],
@@ -331,16 +318,8 @@ export const SettingsPage = memo(function SettingsPage({
                 storedProviders={storedProviders}
                 onSaved={onSaved}
               />
-            ) : section === "memory" ? (
-              <MemorySection open={open} />
-            ) : section === "skills" ? (
-              <SkillsSection open={open} />
             ) : section === "slash-commands" ? (
               <SlashCommandsSection open={open} />
-            ) : section === "connectors" ? (
-              <ConnectorsSection open={open} />
-            ) : section === "plugins" ? (
-              <PluginsSection open={open} />
             ) : section === "notifications" ? (
               <NotificationsSection />
             ) : section === "permissions" ? (

@@ -1,10 +1,5 @@
 export const HOST_TUNNELS = {
-  agentStep: "__cetus_agent_step__",
-  cuaRequest: "__cetus_cua_request__",
-  browserRequest: "__cetus_browser_request__",
   automation: "__cetus_automation__",
-  mcp: "__cetus_mcp__",
-  skill: "__cetus_skill__",
   coordinator: "__cetus_coordinator__",
 } as const;
 

@@ -90,12 +90,10 @@ The less context you have to type, the faster you get back out of the loop.
 - **Screen context.** Cetus captures frames, dedupes them, and OCRs them on-device with Apple Vision, so the agent can recall what was on screen. Opt-in, with retention controls and an excluded-apps list.
 - **Meeting memory.** Calls are transcribed on-device into searchable notes — text only, no audio stored. Ask "what did we decide about the launch date?" and the agent searches your meetings locally. Off by default.
 - **Dictation.** Hold a hotkey in any app and talk; Cetus types the cleaned-up text wherever your cursor is.
-- **Persistent memory** that you and the agent both edit, carried into future conversations.
 
 ### And more
 
 - **Parallel solutions**: fan one prompt into N candidate runs, keep one, archive the rest
-- **Computer and browser control**, with a confirmation step before anything consequential and a Stop button always in reach
 - **30+ model providers** for the built-in runtime, including Anthropic, OpenAI, Google, Bedrock, Ollama, LM Studio, and OpenRouter
 
 Every capability that touches your screen, mic, or apps is opt-in, and everything stays on your Mac.

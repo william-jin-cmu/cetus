@@ -3,34 +3,13 @@
 //! This module is intentionally product-light: it defines the stable tunnel
 //! titles, extension directory names, and small classifiers the host uses to
 //! distinguish hidden extension RPCs from user-visible UI requests. Product
-//! handlers live in `automation_tool`, `mcp_tool`, `skill_tool`, and `agent`.
+//! handlers live in `automation_tool` and `coordinator`.
 
 use serde_json::Value;
-use std::collections::BTreeSet;
-use std::path::PathBuf;
-
-/// Sentinel `ctx.ui.input` title used by agent-control extensions to push a live
-/// "watch" step to the host UI.
-pub const AGENT_STEP_TITLE: &str = "__cetus_agent_step__";
-
-/// Sentinel `ctx.ui.input` title used by computer-use to reach the native macOS
-/// accessibility helper.
-pub const CUA_REQUEST_TITLE: &str = "__cetus_cua_request__";
-
-/// Sentinel `ctx.ui.input` title used by browser-use to ask the host UI to open
-/// or focus the visible browser surface.
-pub const BROWSER_REQUEST_TITLE: &str = "__cetus_browser_request__";
 
 /// Sentinel `ctx.ui.input` title used by automation tools to mutate the host
 /// automation store.
 pub const AUTOMATION_TOOL_TITLE: &str = "__cetus_automation__";
-
-/// Sentinel `ctx.ui.input` title used by skill tools to mutate the host skill
-/// store.
-pub const SKILL_TOOL_TITLE: &str = "__cetus_skill__";
-
-/// Sentinel `ctx.ui.input` title used by MCP tools to mutate the host MCP store.
-pub const MCP_TOOL_TITLE: &str = "__cetus_mcp__";
 
 /// Sentinel `ctx.ui.input` title used by the coordinator's thread tools to
 /// start, message, and read the sessions it runs. The frontend owns sessions,
@@ -48,12 +27,7 @@ pub const LEGACY_EXTENSION_DIRS: &[&str] = &["kott-extensions"];
 pub const CORE_EXTENSIONS: &[&str] = &[
     "deepseek-endpoint.ts",
     "automation-tools.ts",
-    "memory.ts",
-    "mcp-tools.ts",
-    "skill-discovery.ts",
-    "skill-tools.ts",
     "request-review.ts",
-    "mcp-bridge.ts",
 ];
 
 #[derive(Debug, Clone)]
@@ -75,26 +49,12 @@ impl Default for ExtensionLoadConfig {
 pub struct RuntimeConfig {
     pub append_system_prompt: String,
     pub extensions: ExtensionLoadConfig,
-    pub plugin_extensions: PluginExtensionConfig,
-}
-
-#[derive(Debug, Clone, Default)]
-pub struct PluginExtensionConfig {
-    pub owned_extension_names: BTreeSet<String>,
-    pub extension_paths: Vec<PathBuf>,
-    pub runtime_dir: Option<PathBuf>,
-    pub enabled_summaries: Vec<String>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum HostTunnelKind {
     Automation,
-    Mcp,
-    Skill,
     Coordinator,
-    AgentStep,
-    Cua,
-    Browser,
 }
 
 #[derive(Debug, Clone)]
@@ -122,17 +82,6 @@ pub enum RuntimeEvent {
     },
 }
 
-impl HostTunnelKind {
-    pub fn agent_control_label(&self) -> Option<&'static str> {
-        match self {
-            Self::AgentStep => Some("step"),
-            Self::Cua => Some("cua"),
-            Self::Browser => Some("browser"),
-            _ => None,
-        }
-    }
-}
-
 /// Return the host tunnel kind for hidden `ctx.ui.input` requests.
 ///
 /// Any other extension UI request should flow through to the frontend dialog
@@ -147,12 +96,7 @@ pub fn host_tunnel_kind(value: &Value) -> Option<HostTunnelKind> {
     }
     match value.get("title").and_then(|t| t.as_str()) {
         Some(AUTOMATION_TOOL_TITLE) => Some(HostTunnelKind::Automation),
-        Some(MCP_TOOL_TITLE) => Some(HostTunnelKind::Mcp),
-        Some(SKILL_TOOL_TITLE) => Some(HostTunnelKind::Skill),
         Some(COORDINATOR_TOOL_TITLE) => Some(HostTunnelKind::Coordinator),
-        Some(AGENT_STEP_TITLE) => Some(HostTunnelKind::AgentStep),
-        Some(CUA_REQUEST_TITLE) => Some(HostTunnelKind::Cua),
-        Some(BROWSER_REQUEST_TITLE) => Some(HostTunnelKind::Browser),
         _ => None,
     }
 }
@@ -188,28 +132,8 @@ mod tests {
             Some(HostTunnelKind::Automation)
         );
         assert_eq!(
-            host_tunnel_kind(&req(MCP_TOOL_TITLE)),
-            Some(HostTunnelKind::Mcp)
-        );
-        assert_eq!(
-            host_tunnel_kind(&req(SKILL_TOOL_TITLE)),
-            Some(HostTunnelKind::Skill)
-        );
-        assert_eq!(
             host_tunnel_kind(&req(COORDINATOR_TOOL_TITLE)),
             Some(HostTunnelKind::Coordinator)
-        );
-        assert_eq!(
-            host_tunnel_kind(&req(AGENT_STEP_TITLE)),
-            Some(HostTunnelKind::AgentStep)
-        );
-        assert_eq!(
-            host_tunnel_kind(&req(CUA_REQUEST_TITLE)),
-            Some(HostTunnelKind::Cua)
-        );
-        assert_eq!(
-            host_tunnel_kind(&req(BROWSER_REQUEST_TITLE)),
-            Some(HostTunnelKind::Browser)
         );
     }
 

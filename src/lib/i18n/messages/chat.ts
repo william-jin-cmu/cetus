@@ -278,12 +278,6 @@ export const chat = {
     "bash.noOutput": "(no output)",
 
     // Agent control card
-    "agent.controlling": "Controlling {surface}…",
-    "agent.step": "{count} step",
-    "agent.step_plural": "{count} steps",
-    "agent.screenAlt": "Agent screen",
-    "agent.stopping": "Stopping…",
-    "agent.stop": "Stop",
 
     // Artifact view
     "artifact.open": "Open {name}",
@@ -568,13 +562,6 @@ export const chat = {
     "vision.image": "{count} 张图片",
     "vision.image_plural": "{count} 张图片",
 
-    "agent.controlling": "正在控制{surface}……",
-    "agent.step": "{count} 步",
-    "agent.step_plural": "{count} 步",
-    "agent.screenAlt": "智能体屏幕",
-    "agent.stopping": "停止中……",
-    "agent.stop": "停止",
-
     "artifact.open": "打开 {name}",
     "artifact.openExternal": "打开",
     "artifact.download": "下载",
@@ -692,13 +679,6 @@ export const chat = {
     "vision.image": "{count} 枚の画像",
     "vision.image_plural": "{count} 枚の画像",
 
-    "agent.controlling": "{surface}を操作中…",
-    "agent.step": "{count} ステップ",
-    "agent.step_plural": "{count} ステップ",
-    "agent.screenAlt": "エージェントの画面",
-    "agent.stopping": "停止中…",
-    "agent.stop": "停止",
-
     "artifact.open": "{name} を開く",
     "artifact.openExternal": "開く",
     "artifact.download": "ダウンロード",
@@ -813,13 +793,6 @@ export const chat = {
 
     "vision.image": "이미지 {count}개",
     "vision.image_plural": "이미지 {count}개",
-
-    "agent.controlling": "{surface} 제어 중…",
-    "agent.step": "{count}단계",
-    "agent.step_plural": "{count}단계",
-    "agent.screenAlt": "에이전트 화면",
-    "agent.stopping": "중지 중…",
-    "agent.stop": "중지",
 
     "artifact.open": "{name} 열기",
     "artifact.openExternal": "열기",
@@ -936,13 +909,6 @@ export const chat = {
     "vision.image": "{count} imagen",
     "vision.image_plural": "{count} imágenes",
 
-    "agent.controlling": "Controlando {surface}…",
-    "agent.step": "{count} paso",
-    "agent.step_plural": "{count} pasos",
-    "agent.screenAlt": "Pantalla del agente",
-    "agent.stopping": "Deteniendo…",
-    "agent.stop": "Detener",
-
     "artifact.open": "Abrir {name}",
     "artifact.openExternal": "Abrir",
     "artifact.download": "Descargar",
@@ -1057,13 +1023,6 @@ export const chat = {
 
     "vision.image": "{count} imagem",
     "vision.image_plural": "{count} imagens",
-
-    "agent.controlling": "Controlando {surface}…",
-    "agent.step": "{count} etapa",
-    "agent.step_plural": "{count} etapas",
-    "agent.screenAlt": "Tela do agente",
-    "agent.stopping": "Parando…",
-    "agent.stop": "Parar",
 
     "artifact.open": "Abrir {name}",
     "artifact.openExternal": "Abrir",
@@ -1180,13 +1139,6 @@ export const chat = {
     "vision.image": "{count} image",
     "vision.image_plural": "{count} images",
 
-    "agent.controlling": "Contrôle de {surface}…",
-    "agent.step": "{count} étape",
-    "agent.step_plural": "{count} étapes",
-    "agent.screenAlt": "Écran de l'agent",
-    "agent.stopping": "Arrêt…",
-    "agent.stop": "Arrêter",
-
     "artifact.open": "Ouvrir {name}",
     "artifact.openExternal": "Ouvrir",
     "artifact.download": "Télécharger",
@@ -1301,13 +1253,6 @@ export const chat = {
 
     "vision.image": "{count} Bild",
     "vision.image_plural": "{count} Bilder",
-
-    "agent.controlling": "{surface} wird gesteuert…",
-    "agent.step": "{count} Schritt",
-    "agent.step_plural": "{count} Schritte",
-    "agent.screenAlt": "Bildschirm des Agenten",
-    "agent.stopping": "Wird gestoppt…",
-    "agent.stop": "Stoppen",
 
     "artifact.open": "{name} öffnen",
     "artifact.openExternal": "Öffnen",
@@ -1424,13 +1369,6 @@ export const chat = {
     "vision.image": "{count} immagine",
     "vision.image_plural": "{count} immagini",
 
-    "agent.controlling": "Controllo di {surface}…",
-    "agent.step": "{count} passaggio",
-    "agent.step_plural": "{count} passaggi",
-    "agent.screenAlt": "Schermo dell'agente",
-    "agent.stopping": "Arresto…",
-    "agent.stop": "Arresta",
-
     "artifact.open": "Apri {name}",
     "artifact.openExternal": "Apri",
     "artifact.download": "Scarica",
@@ -1545,13 +1483,6 @@ export const chat = {
 
     "vision.image": "{count} изображение",
     "vision.image_plural": "{count} изображений",
-
-    "agent.controlling": "Управление {surface}…",
-    "agent.step": "{count} шаг",
-    "agent.step_plural": "{count} шагов",
-    "agent.screenAlt": "Экран агента",
-    "agent.stopping": "Остановка…",
-    "agent.stop": "Остановить",
 
     "artifact.open": "Открыть {name}",
     "artifact.openExternal": "Открыть",

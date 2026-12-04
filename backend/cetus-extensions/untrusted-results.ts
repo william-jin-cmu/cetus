@@ -50,16 +50,11 @@ const EXTERNAL_EXACT = new Set([
 	"web_search", // ranked web results + synthesized answer
 	"web_fetch", // arbitrary fetched page text
 	"search_screen_history", // OCR of whatever was on screen
-	"mcp_call", // progressive-disclosure MCP bridge tool
 ]);
 
 /** True if a tool returns content we should fence as untrusted. */
 function isExternalTool(toolName: string): boolean {
-	return (
-		EXTERNAL_EXACT.has(toolName) ||
-		toolName.startsWith("mcp__") || // eagerly-registered MCP tools
-		toolName.startsWith("browser_") // legacy browser-use (off by default)
-	);
+	return EXTERNAL_EXACT.has(toolName);
 }
 
 const PREAMBLE =

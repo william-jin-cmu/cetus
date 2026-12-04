@@ -55,7 +55,6 @@ import {
   PersistedAppViewState,
   readAppViewState,
   mergeConversation,
-  BrowserControlEvent,
   BrowserAnnotationEvent,
   browserAnnotationMessage,
   Outgoing,
@@ -917,7 +916,6 @@ export default function Home() {
     toggleTerminalPanel,
     openWorkspaceTab,
     closeWorkspaceTab,
-    openVisibleBrowser,
     openTerminalWithCommand,
     openWorkspacePanelLayout,
     renderWorkspaceDock,
@@ -938,25 +936,6 @@ export default function Home() {
     onSend,
     setView,
   });
-
-  useEffect(() => {
-    let unlisten: (() => void) | undefined;
-    let cancelled = false;
-    listen<BrowserControlEvent>("browser-control-request", (e) => {
-      const payload = e.payload;
-      if (payload?.op !== "open" || !payload.url) return;
-      openVisibleBrowser(payload.url, payload.conversationId);
-    }).then((u) => {
-      if (cancelled) u();
-      else unlisten = u;
-    });
-    return () => {
-      cancelled = true;
-      unlisten?.();
-    };
-    // openVisibleBrowser reads live tab state through refs.
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, []);
 
   /** "New chat" only resets the local view to the hero — the backend
    *  conversation row is created lazily on the first send. This way clicking

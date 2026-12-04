@@ -1,4 +1,4 @@
-use super::{plugins, AppHandle, Manager, Path, PathBuf, PI_BINARY_NAME};
+use super::{AppHandle, Manager, Path, PathBuf, PI_BINARY_NAME};
 
 /// Return a writable directory containing the pi binary and its runtime tree.
 ///
@@ -26,17 +26,6 @@ pub(super) fn resolve_pi_install(app: &AppHandle, app_data: &Path) -> anyhow::Re
                     tracing::info!("synced cetus-extensions from {}", src.display());
                 }
             }
-            if let Some(src) = plugins::dev_plugins_src() {
-                if let Err(e) = sync_cetus_plugins_from(&src, &p) {
-                    tracing::warn!("dev cetus-plugins sync skipped: {e}");
-                } else {
-                    tracing::info!("synced cetus-plugins from {}", src.display());
-                }
-            }
-            std::env::set_var(
-                plugins::CETUS_BUILTIN_PLUGINS_ENV,
-                plugins::runtime_plugins_dir(&p),
-            );
             return Ok(p);
         }
         anyhow::bail!("PI_INSTALL={} does not contain a pi binary", p.display());
@@ -73,12 +62,6 @@ pub(super) fn resolve_pi_install(app: &AppHandle, app_data: &Path) -> anyhow::Re
         } else if resource.join(PI_BINARY_NAME).exists() {
             sync_cetus_extensions(&resource, &target)?;
         }
-        if let Some(src) = plugins::dev_plugins_src() {
-            sync_cetus_plugins_from(&src, &target)?;
-            tracing::info!("synced cetus-plugins from {}", src.display());
-        } else if resource.join(PI_BINARY_NAME).exists() {
-            sync_cetus_plugins(&resource, &target)?;
-        }
         if resource.join(PI_BINARY_NAME).exists() {
             // The tree's node_modules is copied only on first install, so a
             // bundled pi-ai hotfix (the transform-messages content guard, see
@@ -89,10 +72,6 @@ pub(super) fn resolve_pi_install(app: &AppHandle, app_data: &Path) -> anyhow::Re
                 tracing::warn!("pi-ai guard sync skipped: {e}");
             }
         }
-        std::env::set_var(
-            plugins::CETUS_BUILTIN_PLUGINS_ENV,
-            plugins::runtime_plugins_dir(&target),
-        );
         return Ok(target);
     }
 
@@ -112,14 +91,6 @@ pub(super) fn resolve_pi_install(app: &AppHandle, app_data: &Path) -> anyhow::Re
         sync_cetus_extensions_from(&src, &target)?;
         tracing::info!("synced cetus-extensions from {}", src.display());
     }
-    if let Some(src) = plugins::dev_plugins_src() {
-        sync_cetus_plugins_from(&src, &target)?;
-        tracing::info!("synced cetus-plugins from {}", src.display());
-    }
-    std::env::set_var(
-        plugins::CETUS_BUILTIN_PLUGINS_ENV,
-        plugins::runtime_plugins_dir(&target),
-    );
     Ok(target)
 }
 
@@ -173,22 +144,6 @@ pub(super) fn replace_pi_install(resource: &Path, target: &Path) -> std::io::Res
 /// without bumping the install version or wiping the cache.
 pub(super) fn sync_cetus_extensions(resource: &Path, target: &Path) -> std::io::Result<()> {
     sync_cetus_extensions_from(&resource.join(crate::bridge::CETUS_EXTENSIONS_DIR), target)
-}
-
-/// Re-deploy `<resource>/cetus-plugins` over `<target>/cetus-plugins`.
-pub(super) fn sync_cetus_plugins(resource: &Path, target: &Path) -> std::io::Result<()> {
-    sync_cetus_plugins_from(&resource.join(plugins::CETUS_PLUGINS_DIR), target)
-}
-
-pub(super) fn sync_cetus_plugins_from(src: &Path, target: &Path) -> std::io::Result<()> {
-    let dst = target.join(plugins::CETUS_PLUGINS_DIR);
-    if !src.exists() {
-        return Ok(());
-    }
-    if dst.exists() {
-        std::fs::remove_dir_all(&dst)?;
-    }
-    copy_dir(src, &dst)
 }
 
 /// Recursively copy `src` into `dst`, creating `dst`. Best-effort helper used

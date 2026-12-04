@@ -66,14 +66,9 @@ export const en = {
   "nav.general": "General",
   "nav.runtimes": "Runtimes",
   "nav.remote": "Remote access",
-  "nav.memory": "Memory",
-  "nav.plugins": "Plugins",
-  "nav.skills": "Skills",
   "nav.slash-commands": "Slash commands",
-  "nav.connectors": "MCP",
   "nav.launcher": "Launcher",
   "nav.screen": "Screen context",
-  "nav.agent-control": "Computer & Browser",
   "nav.appearance": "Appearance",
   "nav.keyboard-shortcuts": "Keyboard shortcuts",
   "nav.notifications": "Notifications",
@@ -442,49 +437,6 @@ export const en = {
   "ambient.entries.other":
     "{count} entries stored · reading window text uses the Accessibility permission.",
 
-  // --- Computer & Browser control ---------------------------------------
-  "agentControl.title": "Computer & Browser control",
-  "agentControl.description":
-    "Lets the agent drive your browser and Mac apps. Requires Accessibility (and Screen Recording for the live view).",
-  "agentControl.browser.label": "Enable browser control",
-  "agentControl.browser.description":
-    "Enables the Browser Use plugin, which contributes the chrome-devtools MCP tools for driving a managed Chrome. The agent confirms consequential actions and you can stop it any time.",
-  "agentControl.computer.label": "Enable computer control",
-  "agentControl.computer.description":
-    "Adds the computer_* tools for controlling this Mac's apps via accessibility. The agent confirms consequential actions and you can stop it any time.",
-  "agentControl.ax.label": "Accessibility access",
-  "agentControl.ax.notGranted":
-    "Not granted — the agent can't read app UIs or click/type by index.",
-  "agentControl.ax.granted": "Granted.",
-  "agentControl.checking": "Checking…",
-  "agentControl.enabled": "Enabled",
-  "agentControl.grant": "Grant",
-  "agentControl.openSettings": "Open Settings",
-  "agentControl.screen.label": "Screen Recording access",
-  "agentControl.screen.notGranted":
-    "Not granted — the live screenshot preview won't show.",
-  "agentControl.screen.granted": "Granted.",
-  "agentControl.footnote":
-    "The agent acts through numbered element lists, never raw pixels, and asks before anything consequential (sending, deleting, purchasing, submitting, authenticating). A Stop button appears in the chat while it's active.",
-
-  // --- Plugins ----------------------------------------------------------
-  "plugins.title": "Plugins",
-  "plugins.description":
-    "Capability packages that can contribute prompt guidance, tools, MCP servers, skills, and trusted native integrations.",
-  "plugins.import": "Import folder",
-  "plugins.importing": "Importing…",
-  "plugins.empty": "No plugins found",
-  "plugins.source.builtIn": "Built-in",
-  "plugins.source.user": "User",
-  "plugins.openFolder": "Open folder",
-  "plugins.delete": "Delete plugin",
-  "plugins.deleteConfirm": "Delete this plugin?",
-  "plugins.surface.title": "Choose the right surface",
-  "plugins.surface.computer":
-    "Native desktop apps, cross-app GUI work, or anything no structured tool can reach.",
-  "plugins.surface.browser":
-    "Cetus-managed browser for local dev servers, public pages, and isolated temporary sessions.",
-
   // --- Archived chats ---------------------------------------------------
   "archived.title": "Archived chats",
   "archived.description":
@@ -517,79 +469,6 @@ export const en = {
   "autoDelete.threshold.description":
     "How long a chat stays in the archive before it's deleted. Only archived chats are affected; anything still in the sidebar is never touched.",
 
-  // --- Memory -----------------------------------------------------------
-  "memory.title": "Memory",
-  "memory.description":
-    "Durable notes about you — your preferences, ongoing projects, and decisions — that the agent carries across conversations. The agent adds to these as it learns; you can add, edit, mute, or delete any of them here.",
-  "memory.enable.label": "Enable memory",
-  "memory.enable.description":
-    "When on, enabled notes below are injected into the agent's context every turn. Turn off to pause memory without losing your notes.",
-  "memory.add.label": "Add a memory",
-  "memory.add.placeholder":
-    "e.g. Prefers pnpm over npm, and concise commit messages.",
-  "memory.category.placeholder": "Category (optional)",
-  "memory.adding": "Adding…",
-  "memory.add.button": "Add",
-  "memory.loading": "Loading…",
-  "memory.empty": "No memories yet",
-  "memory.count.one": "{count} memory",
-  "memory.count.other": "{count} memories",
-  "memory.deleteAllPrompt": "Delete all?",
-  "memory.clearAll": "Clear all",
-  "memory.saving": "Saving…",
-  "memory.save": "Save",
-  "memory.tag.agent": "Agent",
-  "memory.tag.you": "You",
-  "memory.editedOn": "Edited {date}",
-  "memory.muteAria": "Mute memory",
-  "memory.enableAria": "Enable memory",
-  "memory.editAria": "Edit memory",
-  "memory.deleteAria": "Delete memory",
-
-  // --- Skills -----------------------------------------------------------
-  "skills.title": "Skills",
-  "skills.description":
-    "Reusable instructions the agent can pull in on demand — a folder with a SKILL.md (name + description + steps), following the open Agent Skills standard. Install one from a folder or write your own; enabled skills are offered to the agent every turn.",
-  "skills.enable.label": "Enable skills",
-  "skills.enable.description":
-    "When on, enabled skills below are made available to the agent. Turn off to pause all skills without uninstalling them.",
-  "skills.importing": "Importing…",
-  "skills.import": "Import folder",
-  "skills.write": "Write one",
-  "skills.learn": "Learn about skills",
-  "skills.loading": "Loading…",
-  "skills.empty": "No skills installed",
-  "skills.count.one": "{count} skill",
-  "skills.count.other": "{count} skills",
-  "skills.source.written": "Written",
-  "skills.source.imported": "Imported",
-  "skills.source.proposed": "Proposed",
-  "skills.source.byAgent": "By agent",
-  "skills.updatedOn": "Updated {date}",
-  "skills.disableAria": "Disable skill",
-  "skills.enableAria": "Enable skill",
-  "skills.openFolderAria": "Open skill folder",
-  "skills.delete": "Delete",
-  "skills.uninstallAria": "Uninstall skill",
-  "skills.editor.title": "Write a skill",
-  "skills.editor.namePlaceholder": "Name, e.g. Commit message style",
-  "skills.editor.descPlaceholder": "When should the agent use this? (one line)",
-  "skills.editor.bodyPlaceholder":
-    "The skill itself, in markdown. Steps, examples, rules…",
-  "skills.editor.saving": "Saving…",
-  "skills.editor.create": "Create skill",
-  "skills.discovered.title": "Discovered skills",
-  "skills.discovered.description":
-    "Skills found in standard .agents, .claude, and .codex folders or the additional folder below. They're shown here read-only; manage them in their source folder.",
-  "skills.discovered.badge": "Global",
-  "skills.discovered.repoTitle": "Repo skills",
-  "skills.discovered.userTitle": "User skills",
-  "skills.discovered.repoBadge": "Repo",
-  "skills.discovered.userBadge": "User",
-  "skills.discovered.count.one": "{count} discovered skill",
-  "skills.discovered.count.other": "{count} discovered skills",
-  "skills.discovered.viewAria": "View skill contents",
-
   // --- Slash commands ---------------------------------------------------
   "slashCmd.title": "Slash commands",
   "slashCmd.description":
@@ -611,73 +490,4 @@ export const en = {
   "slashCmd.editor.saving": "Saving…",
   "slashCmd.editor.save": "Save",
 
-  // --- MCP --------------------------------------------------------------
-  "connectors.title": "MCP",
-  "connectors.description":
-    "Connect the agent to external tools through MCP (Model Context Protocol) servers — a local command or a remote URL. Add a server and Test it to run a real handshake and see the tools it offers. Every enabled MCP server's tools are loaded into the agent so it can call them like its built-ins; changes take effect in new conversations.",
-  "connectors.loading": "Loading…",
-  "connectors.empty": "No MCP servers yet",
-  "connectors.count.one": "{count} MCP server",
-  "connectors.count.other": "{count} MCP servers",
-  "connectors.add": "Add MCP server",
-  "connectors.disableAria": "Disable MCP server",
-  "connectors.enableAria": "Enable MCP server",
-  "connectors.editAria": "Edit MCP server",
-  "connectors.removeAria": "Remove MCP server",
-  "connectors.editor.name": "Name",
-  "connectors.editor.namePlaceholder": "e.g. GitHub, Filesystem, Linear…",
-  "connectors.editor.transport": "Transport",
-  "connectors.editor.transportDesc":
-    "A local process (stdio) or a remote MCP endpoint (HTTP/SSE).",
-  "connectors.editor.command": "Command",
-  "connectors.editor.commandPlaceholder": "e.g. npx",
-  "connectors.editor.args": "Arguments",
-  "connectors.editor.argsHint": "one per line",
-  "connectors.editor.env": "Environment",
-  "connectors.editor.envHint": "passed to the process",
-  "connectors.editor.url": "URL",
-  "connectors.editor.headers": "Headers",
-  "connectors.editor.headersHint": "sent with each request",
-  "connectors.test.connected": "Connected",
-  "connectors.test.tools.one": "{count} tool: {names}",
-  "connectors.test.tools.other": "{count} tools: {names}",
-  "connectors.test.noTools": "Handshake OK — server exposes no tools.",
-  "connectors.test.failed": "Connection failed.",
-  "connectors.editor.saving": "Saving…",
-  "connectors.testing": "Testing…",
-  "connectors.test.button": "Test",
-  "connectors.editor.envName": "KEY",
-  "connectors.editor.envValue": "value",
-  "connectors.editor.addEnv": "Add variable",
-  "connectors.editor.headerName": "Name",
-  "connectors.editor.headerValue": "Value",
-  "connectors.editor.addHeader": "Add header",
-  "connectors.editor.removeRow": "Remove",
-  "connectors.details.toggleAria": "Toggle tools",
-  "connectors.details.loading": "Loading tools…",
-  "connectors.details.connected": "Connected",
-  "connectors.details.toolCount.one": "{count} tool",
-  "connectors.details.toolCount.other": "{count} tools",
-  "connectors.oauth.auth": "Authentication",
-  "connectors.oauth.authDesc":
-    "Static headers, or OAuth (Cetus runs the sign-in flow).",
-  "connectors.oauth.none": "None",
-  "connectors.oauth.clientId": "Client ID",
-  "connectors.oauth.clientIdPlaceholder": "auto (dynamic registration)",
-  "connectors.oauth.scope": "Scope",
-  "connectors.oauth.optional": "optional",
-  "connectors.oauth.authorize": "Authorize",
-  "connectors.oauth.authorizing": "Authorizing…",
-  "connectors.oauth.authorized": "Authorized — tokens cached.",
-  "connectors.oauth.hint": "Opens your browser to sign in.",
-  "connectors.oauth.saveHint":
-    "Save the MCP server, then expand it below and click Authorize.",
-  "discovery.mcp.none": "No servers found (config file absent).",
-  "discovery.mcp.title": "Import from other apps",
-  "discovery.mcp.description":
-    "Also load MCP servers configured in these apps. Applies to new chats only.",
-  "skills.discovered.loadLabel": "Load discovered skills",
-  "skills.discovered.loadDesc":
-    "Include skills from the folder below plus standard .agents, .claude, and .codex skill folders in new chats.",
-  "skills.discovered.chooseFolder": "Choose folder",
 };

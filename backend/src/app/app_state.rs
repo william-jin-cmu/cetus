@@ -1,6 +1,6 @@
 use super::{
-    host_bridge, locale, mcp, model_bridge, pi_rpc, plugins, prompts, provider, scheduler, secrets,
-    skills, AppHandle, AppState, Arc, CliInput, CliSteer, CliTurnHandle, Path,
+    host_bridge, locale, model_bridge, pi_rpc, prompts, provider, scheduler, secrets, AppHandle,
+    AppState, Arc, CliInput, CliSteer, CliTurnHandle, Path,
 };
 
 impl AppState {
@@ -350,16 +350,8 @@ impl AppState {
                 }
             }
         }
-        // Cold path: we're about to (re)spawn. First make sure any near-expiry
-        // OAuth tokens in the mcporter vault are refreshed, so the bridge's
-        // session_start reads a live token instead of a stale one (this is the
-        // just-woke-from-sleep window the periodic sweep can miss). Done OUTSIDE
-        // the pis lock so the network call can't stall other conversations; gated
-        // + best-effort, so it's a cheap no-op when nothing is due.
-        crate::mcp_oauth::refresh_due_tokens(crate::mcp_oauth::REFRESH_SKEW).await;
-
         // Re-check under a SHORT lock: another caller may have spawned while we
-        // were unlocked (warm probe / token refresh), or a corpse may still be
+        // were unlocked (warm probe), or a corpse may still be
         // here to evict. Then release the lock — the expensive spawn + session
         // init below must NOT hold it (see the long comment before the install).
         {
@@ -385,15 +377,6 @@ impl AppState {
         if let Some(base) = provider::deepseek_base_url(&self.store) {
             env.push(("DEEPSEEK_BASE_URL".into(), base));
         }
-        // Per-conversation freeze: each conversation gets its own agent dir
-        // (skills) + mcp.json, materialized once from the current global config on
-        // first spawn. Pointing pi at these via env (overriding the process-global
-        // PI_CODING_AGENT_DIR / CETUS_MCP_CONFIG) means later skill/connector toggles
-        // never disturb an existing chat — and keeps each conversation's tool +
-        // skills prefix byte-stable for DeepSeek's prompt cache.
-        for (k, v) in self.conv_agent_env(conv_id, &workspace) {
-            env.push((k, v));
-        }
         // A folder's coordinator gets the thread tools and its brief; the
         // coordinator-tools extension stays inert in every other pi.
         if crate::coordinator::is_coordinator(&self.store, conv_id) {
@@ -404,19 +387,10 @@ impl AppState {
                 instructions.to_string_lossy().into_owned(),
             ));
         }
-        let mut extra = String::new();
-        if let Some(p) = plugins::extra_system_prompt(&self.store) {
-            extra.push_str(&p);
-        }
         // Concrete "reply in <language>" anchor from the resolved UI locale, so
         // the model doesn't drift to whatever language recent context was in.
-        extra.push_str(&locale::locale_system_prompt(&self.store));
-        let mut runtime_config =
-            prompts::cetus_runtime_config((!extra.is_empty()).then_some(extra));
-        if let Some(pi_dir) = self.pi_bin.parent() {
-            runtime_config.plugin_extensions =
-                plugins::bridge_plugin_extensions(pi_dir, &self.store);
-        }
+        let extra = locale::locale_system_prompt(&self.store);
+        let runtime_config = prompts::cetus_runtime_config((!extra.is_empty()).then_some(extra));
         // Spawn the subprocess and run session init (new/switch + apply_choice,
         // several RPC round-trips) WITHOUT the pool lock. Holding it here was the
         // app-wide serialization point: while one conversation cold-started,
@@ -463,48 +437,6 @@ impl AppState {
         }
         guard.insert(conv_id.to_string(), pi.clone());
         Ok(pi)
-    }
-
-    /// Resolve (materializing once) this conversation's frozen agent dir + mcp.json
-    /// and return the env overrides that point pi at them. The directory's
-    /// existence is the snapshot: the first spawn copies the then-current enabled
-    /// skills + connectors in; subsequent spawns reuse the frozen copy verbatim.
-    /// Legacy conversations (created before this) materialize on their next spawn.
-    fn conv_agent_env(&self, conv_id: &str, workspace: &Path) -> Vec<(String, String)> {
-        let conv_dir = self.app_data_dir.join("conv-agents").join(conv_id);
-        let mcp_path = conv_dir.join("mcp.json");
-        if !conv_dir.exists() {
-            let mut skill_budget = skills::SkillPromptBudget::from_env();
-            skills::materialize_skills_into_with_budget(
-                &self.app_data_dir,
-                &conv_dir.join("skills"),
-                &self.store,
-                &mut skill_budget,
-                Some(workspace),
-            );
-            plugins::plugin_freeze_skills(
-                &self.app_data_dir,
-                &conv_dir.join("skills"),
-                &self.store,
-                &mut skill_budget,
-            );
-            mcp::write_conv_config(&mcp_path, &self.store);
-        }
-        let mcp = mcp_path.to_string_lossy().into_owned();
-        vec![
-            (
-                "PI_CODING_AGENT_DIR".into(),
-                conv_dir.to_string_lossy().into_owned(),
-            ),
-            ("CETUS_MCP_CONFIG".into(), mcp.clone()),
-            ("MCPORTER_CONFIG".into(), mcp),
-        ]
-    }
-
-    /// Remove a conversation's frozen agent dir (skills + mcp.json). Called when
-    /// the conversation is deleted so freezes don't accumulate on disk.
-    pub fn remove_conv_agent(&self, conv_id: &str) {
-        let _ = std::fs::remove_dir_all(self.app_data_dir.join("conv-agents").join(conv_id));
     }
 
     /// Lookup-only — returns None if no pi has been spawned for this id yet.
