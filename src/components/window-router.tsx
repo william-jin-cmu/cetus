@@ -1,5 +1,6 @@
 "use client";
 import { useEffect, useState } from "react";
+import { installMainWindowFocusGuard } from "@/components/chat/composer-autofocus";
 import { QuickPanel } from "@/components/quick/quick-panel";
 import { SnipOverlay } from "@/components/quick/snip-overlay";
 import { Toaster } from "@/components/ui/sonner";
@@ -28,6 +29,12 @@ export function WindowRouter({ children }: { children: React.ReactNode }) {
       alive = false;
     };
   }, []);
+
+  const isMain = label !== null && label !== "quick" && label !== "snip";
+  useEffect(() => {
+    if (!isMain) return;
+    return installMainWindowFocusGuard();
+  }, [isMain]);
 
   if (label === null) return null;
   if (label === "quick") return <QuickPanel />;
