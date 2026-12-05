@@ -2,6 +2,155 @@ use super::{codex_text_phase, BackgroundTask, CodexToolOutput, EventTranslator, 
 use serde_json::{json, Value};
 
 impl EventTranslator {
+    fn register_codex_spawn(&mut self, item: &Value) -> Vec<Value> {
+        if item.get("tool").and_then(|t| t.as_str()) != Some("spawnAgent") {
+            return Vec::new();
+        }
+        let id = item.get("id").and_then(|t| t.as_str()).unwrap_or("item");
+        let Some(thread_id) = item
+            .get("receiver_thread_ids")
+            .and_then(Value::as_array)
+            .and_then(|ids| ids.first())
+            .and_then(Value::as_str)
+        else {
+            return Vec::new();
+        };
+        self.register_codex_agent(
+            id,
+            thread_id,
+            item.get("prompt")
+                .and_then(Value::as_str)
+                .unwrap_or("background task"),
+            item.get("model").and_then(Value::as_str).unwrap_or("Codex"),
+        )
+    }
+
+    fn register_codex_agent(
+        &mut self,
+        id: &str,
+        thread_id: &str,
+        description: &str,
+        model: &str,
+    ) -> Vec<Value> {
+        if self
+            .background_tasks
+            .get(thread_id)
+            .is_some_and(|task| !task.done || task.tool_use_id == id)
+        {
+            return Vec::new();
+        }
+        let task = BackgroundTask::new(id.to_string(), model.to_string(), description.to_string());
+        self.background_tasks
+            .insert(thread_id.to_string(), task.clone());
+        let mut out = self.emit_tool_call(
+            id,
+            "Agent",
+            &json!({ "prompt": description, "threadId": thread_id }),
+        );
+        out.push(json!({ "type": "tool_execution_start", "toolCallId": id }));
+        out.push(json!({
+            "type": "tool_execution_update",
+            "toolCallId": id,
+            "partialResult": {
+                "content": [{ "type": "text", "text": "Agent running in background" }],
+                "details": task.details("running"),
+            },
+        }));
+        out
+    }
+
+    fn codex_agent_activity(&mut self, item: &Value) -> Vec<Value> {
+        let (Some(thread), Some(id)) = (item["agentThreadId"].as_str(), item["id"].as_str()) else {
+            return Vec::new();
+        };
+        let path = item["agentPath"].as_str().unwrap_or(thread);
+        let mut out = match item["kind"].as_str() {
+            Some("started" | "interacted") => self.register_codex_agent(
+                id,
+                thread,
+                path,
+                item["model"].as_str().unwrap_or("Codex"),
+            ),
+            Some(status @ ("completed" | "interrupted")) => {
+                let Some(task) = self.background_tasks.get_mut(thread) else {
+                    return Vec::new();
+                };
+                if task.done {
+                    return Vec::new();
+                }
+                task.done = true;
+                let task = task.clone();
+                let summary = task
+                    .steps
+                    .iter()
+                    .rev()
+                    .find(|step| step["tool"] == "Reply")
+                    .and_then(|step| step["detail"].as_str())
+                    .unwrap_or(status);
+                self.emit_tool_result_end_with_details(
+                    &task.tool_use_id,
+                    &json!(summary),
+                    task.details(status),
+                    status == "interrupted",
+                )
+            }
+            _ => Vec::new(),
+        };
+        if !out.is_empty() {
+            out.push(self.codex_tasks_event());
+        }
+        out
+    }
+
+    fn codex_tasks_event(&self) -> Value {
+        json!({ "type": "cli_background_tasks", "tasks": self.background_tasks_snapshot() })
+    }
+
+    /// Route child activity to its launching card. Never feed it to the
+    /// main thread's message translator or turn lifecycle.
+    pub(super) fn codex_child_item(
+        &mut self,
+        thread: &str,
+        method: &str,
+        item: &Value,
+    ) -> Vec<Value> {
+        let Some(task) = self.background_tasks.get_mut(thread) else {
+            return Vec::new();
+        };
+        let done = method == "item/completed";
+        if task.done || (!done && method != "item/started") {
+            return Vec::new();
+        }
+        let Some(id) = item["id"].as_str() else {
+            return Vec::new();
+        };
+        let (tool, detail) = match item["type"].as_str() {
+            Some("commandExecution") => ("shell", item["command"].as_str().unwrap_or("")),
+            Some("sleep") => ("wait", ""),
+            Some("agentMessage") if done => ("Reply", item["text"].as_str().unwrap_or("")),
+            _ => return Vec::new(),
+        };
+        let step = json!({ "id": id, "tool": tool, "detail": detail, "done": done });
+        if let Some(previous) = task.steps.iter_mut().find(|step| step["id"] == id) {
+            if *previous == step || previous["done"] == true {
+                return Vec::new();
+            }
+            *previous = step;
+        } else {
+            let tools = task.tool_uses.get_or_insert(0);
+            if tool != "Reply" {
+                *tools += 1;
+            }
+            task.steps.push(step);
+        }
+        task.last_activity_at = super::now_ms();
+        let update = json!({
+            "type": "tool_execution_update", "toolCallId": task.tool_use_id,
+            "partialResult": { "content": [], "details": task.details("running") }
+        });
+        vec![update, self.codex_tasks_event()]
+    }
+
     pub(super) fn on_codex(&mut self, v: &Value) -> Vec<Value> {
         let ty = v.get("type").and_then(|t| t.as_str()).unwrap_or("");
         match ty {
@@ -87,47 +236,25 @@ impl EventTranslator {
                 if item_ty == "user_message" {
                     return self.splice_pending_steer();
                 }
+                if item_ty == "subagent_activity" {
+                    return self.codex_agent_activity(item);
+                }
                 if item_ty == "collab_agent_tool_call" {
-                    if item.get("tool").and_then(|t| t.as_str()) != Some("spawnAgent") {
-                        return Vec::new();
+                    if item["tool"] == "wait" {
+                        let Some(id) = item["id"].as_str() else {
+                            return Vec::new();
+                        };
+                        if !self.started_items.insert(id.to_string()) {
+                            return Vec::new();
+                        }
+                        let mut out = self.emit_tool_call(id, "wait", &Value::Null);
+                        out.push(json!({ "type": "tool_execution_start", "toolCallId": id }));
+                        return out;
                     }
-                    let id = item.get("id").and_then(|t| t.as_str()).unwrap_or("item");
-                    let Some(thread_id) = item
-                        .get("receiver_thread_ids")
-                        .and_then(Value::as_array)
-                        .and_then(|ids| ids.first())
-                        .and_then(Value::as_str)
-                    else {
-                        return Vec::new();
-                    };
-                    let description = item
-                        .get("prompt")
-                        .and_then(Value::as_str)
-                        .unwrap_or("background task")
-                        .to_string();
-                    let subagent_type = item
-                        .get("model")
-                        .and_then(Value::as_str)
-                        .unwrap_or("Codex")
-                        .to_string();
-                    let task =
-                        BackgroundTask::new(id.to_string(), subagent_type, description.clone());
-                    self.background_tasks
-                        .insert(thread_id.to_string(), task.clone());
-                    let mut out = self.emit_tool_call(
-                        id,
-                        "Agent",
-                        &json!({ "prompt": description, "threadId": thread_id }),
-                    );
-                    out.push(json!({ "type": "tool_execution_start", "toolCallId": id }));
-                    out.push(json!({
-                        "type": "tool_execution_update",
-                        "toolCallId": id,
-                        "partialResult": {
-                            "content": [{ "type": "text", "text": "Agent running in background" }],
-                            "details": task.details("running"),
-                        },
-                    }));
+                    let mut out = self.register_codex_spawn(item);
+                    if !out.is_empty() {
+                        out.push(self.codex_tasks_event());
+                    }
                     return out;
                 }
                 if matches!(
@@ -364,13 +491,22 @@ impl EventTranslator {
                             out
                         }
                     }
+                    "subagent_activity" => self.codex_agent_activity(item),
                     "collab_agent_tool_call" => {
-                        let Some(states) = item.get("agents_states").and_then(Value::as_object)
-                        else {
-                            return Vec::new();
-                        };
-                        let mut out = Vec::new();
-                        for (thread_id, state) in states {
+                        // A spawn can first acquire its receiver ID on completion.
+                        let mut out = self.register_codex_spawn(item);
+                        let mut changed = !out.is_empty();
+                        if item["tool"] == "wait" && self.started_items.remove(id) {
+                            let (text, failed) = match item["status"].as_str() {
+                                Some("failed") => ("Wait failed", true),
+                                Some("interrupted") => ("Wait interrupted", true),
+                                _ => ("Wait completed", false),
+                            };
+                            out.extend(self.emit_tool_result_end(id, &json!(text), failed));
+                        }
+                        for (thread_id, state) in
+                            item["agents_states"].as_object().into_iter().flatten()
+                        {
                             let Some(task) = self.background_tasks.get_mut(thread_id) else {
                                 continue;
                             };
@@ -385,6 +521,13 @@ impl EventTranslator {
                                 status,
                                 "completed" | "interrupted" | "errored" | "shutdown" | "notFound"
                             );
+                            let message =
+                                state.get("message").and_then(Value::as_str).unwrap_or("");
+                            if terminal || (!message.is_empty() && task.status_text != message) {
+                                task.status_text = message.to_string();
+                                task.last_activity_at = super::now_ms();
+                                changed = true;
+                            }
                             task.done = terminal;
                             let task = task.clone();
                             let text = state
@@ -412,6 +555,9 @@ impl EventTranslator {
                                     },
                                 }));
                             }
+                        }
+                        if changed {
+                            out.push(self.codex_tasks_event());
                         }
                         out
                     }

@@ -2,10 +2,11 @@
 import { useCallback, useMemo } from "react";
 import type { RenderedMessage } from "@/lib/types";
 import { useMessagesByKeys } from "@/lib/chat-store";
-import { buildAssistantSegments } from "@/lib/assistant-segments";
+import { buildAssistantSegments, isCodexAgentCard } from "@/lib/assistant-segments";
 import { useTranslation } from "@/lib/i18n";
 import { AnswerBlock, MessageActions } from "./message-blocks";
 import { messageHoverProps } from "./hover-owner";
+import { ToolUseCard } from "./tool-use-card";
 import { ActivityGroup } from "./activity-group";
 import { WorkingIndicator } from "./chat-status";
 import { MarkdownWorkspaceContext } from "@/lib/markdown";
@@ -105,7 +106,9 @@ export function AssistantGroup({ convId, workspaceDir, keys, onFork, active = fa
                 // Answer content and activity bars share the same 88% reading
                 // width so the assistant turn keeps a consistent right edge.
                 <div key={seg.key} className="min-w-0 w-full max-w-[88%]">
-                  <AnswerBlock block={seg.block} isUser={false} />
+                  {seg.block.kind === "tool_use" && isCodexAgentCard(seg.block) ? (
+                    <ToolUseCard block={seg.block} id={`${convId ?? ""}:block:${seg.key}`} />
+                  ) : <AnswerBlock block={seg.block} isUser={false} />}
                 </div>
               ),
             )}

@@ -470,7 +470,8 @@ fn codex_background_agent_stays_live_until_agent_state_settles() {
             "message_update:toolcall_start",
             "message_update:toolcall_end",
             "tool_execution_start",
-            "tool_execution_update"
+            "tool_execution_update",
+            "cli_background_tasks"
         ]
     );
     assert_eq!(
@@ -487,7 +488,12 @@ fn codex_background_agent_stays_live_until_agent_state_settles() {
         "agentsStates": { "child-1": { "status": "running", "message": "reading files" } },
     }));
     let ev = tr.on_line(&json!({ "type": "item.completed", "item": running }).to_string());
-    assert_eq!(types(&ev), vec!["tool_execution_update"]);
+    assert_eq!(
+        types(&ev),
+        vec!["tool_execution_update", "cli_background_tasks"]
+    );
+
+    assert_eq!(ev[1]["tasks"][0]["statusText"], "reading files");
 
     // A later wait/collab item carries the terminal state for that same
     // child thread and settles the original spawn card.
@@ -497,7 +503,11 @@ fn codex_background_agent_stays_live_until_agent_state_settles() {
         "agentsStates": { "child-1": { "status": "completed", "message": "parser is sound" } },
     }));
     let ev = tr.on_line(&json!({ "type": "item.completed", "item": completed }).to_string());
-    assert_eq!(types(&ev), vec!["tool_execution_end"]);
+    assert_eq!(
+        types(&ev),
+        vec!["tool_execution_end", "cli_background_tasks"]
+    );
+    assert_eq!(ev[1]["tasks"], json!([]));
     assert_eq!(
         ev[0]["result"]["content"][0]["text"],
         json!("parser is sound")
@@ -506,6 +516,46 @@ fn codex_background_agent_stays_live_until_agent_state_settles() {
         ev[0]["result"]["details"]["subagent"]["status"],
         json!("completed")
     );
+}
+
+#[test]
+fn codex_native_subagent_activity_groups_child_output_and_handles_duplicate_items() {
+    let mut tr = EventTranslator::new(CliBackend::Codex);
+    let mut activity = normalize_codex_app_item(json!({
+        "type": "subAgentActivity", "id": "spawn", "kind": "started",
+        "agentPath": "/root/check", "agentThreadId": "child", "model": "Codex",
+    }));
+    let item = |ty: &str, item: &Value| json!({ "type": ty, "item": item }).to_string();
+    let events = tr.on_line(&item("item.started", &activity));
+    assert_eq!(events.last().unwrap()["tasks"][0]["taskId"], "child");
+    assert!(tr.on_line(&item("item.completed", &activity)).is_empty());
+    tr.begin_next_turn();
+    let cmd = json!({ "type": "commandExecution", "id": "c", "command": "sleep 2" });
+    tr.codex_child_item("child", "item/started", &cmd);
+    let events = tr.codex_child_item("child", "item/completed", &cmd);
+    assert_eq!(
+        events[0]["partialResult"]["details"]["subagent"]["steps"][0]["done"],
+        true
+    );
+    assert_eq!(events[1]["tasks"][0]["stepCount"], 1);
+    let reply = json!({ "type": "agentMessage", "id": "a", "text": "child ready" });
+    let events = tr.codex_child_item("child", "item/completed", &reply);
+    assert_eq!(
+        types(&events),
+        vec!["tool_execution_update", "cli_background_tasks"]
+    );
+    assert!(tr.take_messages().is_empty());
+    activity["kind"] = json!("completed");
+    activity["id"] = json!("finished");
+    let events = tr.on_line(&item("item.started", &activity));
+    let result = events
+        .iter()
+        .find(|event| event["type"] == "tool_execution_end")
+        .unwrap();
+    assert_eq!(result["toolCallId"], "spawn");
+    assert_eq!(result["result"]["content"][0]["text"], "child ready");
+    assert_eq!(events.last().unwrap()["tasks"], json!([]));
+    assert!(tr.on_line(&item("item.completed", &activity)).is_empty());
 }
 
 #[test]

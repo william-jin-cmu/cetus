@@ -25,6 +25,9 @@ async fn codex_app_server_keeps_thread_alive_after_turn_completed() {
                n=$((n + 1)); id=$((9 + n));\n\
                echo \"{\\\"id\\\":$id,\\\"result\\\":{\\\"turn\\\":{\\\"id\\\":\\\"turn-$n\\\"}}}\";\n\
                if [ \"$n\" -eq 1 ]; then\n\
+                 echo '{\"method\":\"item/agentMessage/delta\",\"params\":{\"threadId\":\"child-thread\",\"turnId\":\"child-turn\",\"itemId\":\"child-answer\",\"delta\":\"child report\"}}' ;\n\
+                 echo '{\"method\":\"item/completed\",\"params\":{\"threadId\":\"child-thread\",\"turnId\":\"child-turn\",\"item\":{\"type\":\"agentMessage\",\"id\":\"child-answer\",\"text\":\"child report\"}}}' ;\n\
+                 echo '{\"method\":\"turn/completed\",\"params\":{\"threadId\":\"child-thread\",\"turnId\":\"child-turn\",\"turn\":{\"id\":\"child-turn\",\"status\":\"completed\"}}}' ;\n\
                  echo '{\"method\":\"item/started\",\"params\":{\"threadId\":\"thread-persistent\",\"turnId\":\"turn-1\",\"item\":{\"type\":\"commandExecution\",\"id\":\"server-1\",\"command\":\"pnpm dev\",\"processId\":\"process-1\",\"status\":\"inProgress\",\"aggregatedOutput\":\"\",\"exitCode\":null}}}' ;\n\
                fi;\n\
                echo \"{\\\"method\\\":\\\"item/agentMessage/delta\\\",\\\"params\\\":{\\\"threadId\\\":\\\"thread-persistent\\\",\\\"turnId\\\":\\\"turn-$n\\\",\\\"itemId\\\":\\\"answer-$n\\\",\\\"delta\\\":\\\"turn-$n\\\"}}\";\n\
@@ -56,6 +59,15 @@ async fn codex_app_server_keeps_thread_alive_after_turn_completed() {
         .unwrap()
         .await
         .unwrap();
+    assert!(!serde_json::to_string(&first.messages)
+        .unwrap()
+        .contains("child report"));
+    assert!(!sink
+        .0
+        .lock()
+        .unwrap()
+        .iter()
+        .any(|event| event.to_string().contains("child report")));
     assert_eq!(first.resume_id.as_deref(), Some("thread-persistent"));
     assert!(first.messages.iter().any(|message| {
         message["content"]

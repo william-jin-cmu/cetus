@@ -1,3 +1,4 @@
+import { toolActivityStatus } from "./tool-status";
 import { artifactsFromDetails } from "./artifact";
 import type { RenderedBlock, RenderedMessage } from "./types";
 
@@ -14,6 +15,13 @@ export type AssistantSegment =
     }
   | { type: "answer"; key: string; block: RenderedBlock };
 
+/** Codex delegated work is visible inline while it runs. */
+export function isCodexAgentCard(block: RenderedBlock): boolean {
+  if (block.kind !== "tool_use" || block.name !== "Agent") return false;
+  const args = block.args;
+  return !!args && typeof args === "object" && "threadId" in args && typeof args.threadId === "string";
+}
+
 /** A coordinator's successful thread_start / thread_send: shown as a thread
  *  card, never folded into steps. */
 function isThreadCard(b: RenderedBlock): boolean {
@@ -21,8 +29,9 @@ function isThreadCard(b: RenderedBlock): boolean {
     !!b.result && !b.result.isError;
 }
 
-function isProcess(b: RenderedBlock): b is Extract<ProcessBlock, { kind: "thinking" | "tool_use" }> {
+function isProcess(b: RenderedBlock, live: boolean): b is Extract<ProcessBlock, { kind: "thinking" | "tool_use" }> {
   return b.kind === "thinking" || (b.kind === "tool_use" && !isThreadCard(b) &&
+    !(isCodexAgentCard(b) && (live || toolActivityStatus(b) === "running")) &&
     !(b.result && artifactsFromDetails(b.result.details).length > 0));
 }
 
@@ -60,7 +69,7 @@ export function buildAssistantSegments(messages: RenderedMessage[], live: boolea
   let lastProcess = -1;
   for (let i = 0; i < flat.length; i++) {
     const b = flat[i].b;
-    if (isProcess(b)) {
+    if (isProcess(b, live)) {
       hasProcess = true;
       lastProcess = i;
     }
@@ -83,7 +92,7 @@ export function buildAssistantSegments(messages: RenderedMessage[], live: boolea
   };
   for (let i = 0; i < flat.length; i++) {
     const { b, key, at } = flat[i];
-    const process = isProcess(b);
+    const process = isProcess(b, live);
     const keepText = b.kind === "text" && b.phase === "final_answer";
     // Live: narration followed by more work folds into the one collapsed
     // group as soon as the next step starts; only text after the last step

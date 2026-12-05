@@ -3,15 +3,14 @@ import { ChevronDown, ChevronRight, Wrench } from "lucide-react";
 import type { ProcessBlock } from "@/lib/assistant-segments";
 import { useTranslation } from "@/lib/i18n";
 import { useDisclosure } from "@/lib/disclosure";
-import { ToolUseCard, isCommandTool } from "./tool-use-card";
+import { ToolUseCard, isCommandTool, summarizeArgs } from "./tool-use-card";
 import { ThinkingBlock } from "./thinking-block";
 import { TextBlock } from "./message-blocks";
 
 /** A run of the agent's work (thinking, tool calls, narration between tool
  *  runs) folded into one summary line — "Ran 3 commands and used 2 other
  *  tools" — that expands the full timeline in place. Always collapsed by
- *  default, live or settled; the live "working" cue is the turn's
- *  WorkingIndicator, not this line. */
+ *  default. A running command or wait gets a live label until it settles. */
 export function ActivityGroup({
   id,
   steps,
@@ -35,11 +34,17 @@ export function ActivityGroup({
   let commands = 0;
   let tools = 0;
   let thinking = false;
+  let liveLabel = "";
   for (const s of steps) {
     if (s.kind === "thinking") thinking = true;
     if (s.kind !== "tool_use") continue;
-    if (isCommandTool(s.name, s.args)) commands++;
-    else tools++;
+    if (isCommandTool(s.name, s.args)) {
+      commands++;
+      if (s.streaming) liveLabel = t("activity.runningCommand", { command: summarizeArgs(s.args) });
+    } else {
+      tools++;
+      if (s.streaming && s.name === "wait") liveLabel = t("activity.waiting");
+    }
   }
   const plural = (key: string, count: number) => t(count === 1 ? key : `${key}_plural`, { count });
   const label =
@@ -70,12 +75,12 @@ export function ActivityGroup({
       <button
         onClick={toggle}
         aria-expanded={open}
-        className="group/activity flex items-center gap-2.5 py-0.5 text-sm text-muted-foreground transition-colors hover:text-foreground"
+        className="group/activity flex max-w-full items-center gap-2.5 py-0.5 text-sm text-muted-foreground transition-colors hover:text-foreground"
       >
         <Wrench className="size-3.5 shrink-0" />
-        <span>
+        <span className="truncate" title={liveLabel || undefined}>
           {showTurnEnded ? `${t("activity.turnEnded")} · ` : ""}
-          {label}
+          {liveLabel || label}
         </span>
         {open ? (
           <ChevronDown className="size-3.5 shrink-0" />

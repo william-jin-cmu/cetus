@@ -1,6 +1,7 @@
 "use client";
 import { memo, useMemo } from "react";
 import { ChevronDown, ChevronRight, Wrench, AlertCircle, CheckCircle2, CircleSlash, Bot, Check, FileDiff, FileText } from "lucide-react";
+import { isCodexAgentCard } from "@/lib/assistant-segments";
 import { toolActivityStatus } from "@/lib/tool-status";
 import { invoke } from "@/lib/host/core";
 import { Spinner } from "@/components/ui/spinner";
@@ -457,6 +458,13 @@ export const ToolUseCard = memo(function ToolUseCard({ id, block }: { id?: strin
     if (fileMeta?.content != null) parts.push(formatBytes(fileMeta.content.length));
     return parts;
   }, [fileMeta]);
+  const delegated = isCodexAgentCard(block);
+  const agentName = subagent?.description.split("/").filter(Boolean).at(-1);
+  const agentLabel = delegated && subagent
+    ? t(isRunning ? "tool.agentStarted" : status === "settled" ? "tool.agentFinished" : "tool.agentStopped", {
+        agent: subagent.description.startsWith("/root/") && agentName ? agentName : subagent.type,
+      })
+    : null;
   const preview = subagent
     ? [subagent.type, subagent.description].filter(Boolean).join(" — ")
     : editInfo !== null && editStat !== null
@@ -487,9 +495,9 @@ export const ToolUseCard = memo(function ToolUseCard({ id, block }: { id?: strin
           <Wrench className="h-3 w-3 shrink-0 text-muted-foreground" />
         )}
         <span className="shrink-0 font-mono text-xs font-medium">
-          {block.name || <span className="italic text-muted-foreground">{t("tool.calling")}</span>}
+          {agentLabel || block.name || <span className="italic text-muted-foreground">{t("tool.calling")}</span>}
         </span>
-        {preview && (
+        {preview && !agentLabel && (
           <span className="min-w-0 truncate font-mono text-xs text-muted-foreground">{preview}</span>
         )}
         <span className="ml-auto flex shrink-0 items-center gap-1 text-xs text-muted-foreground">
@@ -504,7 +512,7 @@ export const ToolUseCard = memo(function ToolUseCard({ id, block }: { id?: strin
           )}
         </span>
       </button>
-      {steps.length > 0 && (
+      {steps.length > 0 && (open || !delegated) && (
         <div className="ml-[3.25rem] space-y-0.5 pb-1 pr-2">
           {hiddenSteps > 0 && (
             <div className="text-2xs text-muted-foreground/70">
@@ -521,7 +529,7 @@ export const ToolUseCard = memo(function ToolUseCard({ id, block }: { id?: strin
                 <CircleSlash className="h-2.5 w-2.5 shrink-0" />
               )}
               <span className="shrink-0 font-mono">{s.tool}</span>
-              {s.detail && <span className="min-w-0 truncate">{s.detail}</span>}
+              {s.detail && <span className={open && delegated ? "min-w-0 whitespace-pre-wrap break-words" : "min-w-0 truncate"}>{s.detail}</span>}
             </div>
           ))}
         </div>

@@ -1165,7 +1165,17 @@ pub fn spawn_codex_session(
                     }
                     let method = value.get("method").and_then(Value::as_str).unwrap_or("");
                     let params = value.get("params").cloned().unwrap_or(Value::Null);
+                    // Child threads share this app-server. Only the owning thread
+                    // can update this transcript or finish its active turn.
+                    // Request resolution follows the server-wide request ID.
                     let sink = active.as_ref().map(|a| &a.sink).unwrap_or(&base_sink);
+                    if let Some(other) = params["threadId"].as_str().filter(|id| *id != thread_id) {
+                        if method != "serverRequest/resolved" {
+                            let events = tr.codex_child_item(other, method, &params["item"]);
+                            if !events.is_empty() { emit(sink, events); }
+                            continue;
+                        }
+                    }
                     match method {
                         "skills/changed" => {
                             if pending_skills_request.is_none() {
@@ -1412,6 +1422,12 @@ pub fn spawn_codex_session(
                     "reason": compact_reason,
                     "aborted": true,
                 })],
+            );
+        }
+        if tr.has_pending_tasks() {
+            emit(
+                &base_sink,
+                vec![json!({ "type": "cli_background_tasks", "tasks": [] })],
             );
         }
         let _ = child.wait().await;

@@ -58,6 +58,14 @@ describe("runtime-independent folding", () => {
     expect(answers([both, zip("again", 3), text("Done")])).toEqual(["both", "again", "Done"]);
   });
 
+  test("shows Codex agents inline during work, then folds the settled activity", () => {
+    const agent = tool("spawn", { name: "Agent", args: { threadId: "child" } });
+    expect(build([tool("shell"), agent], true)[1]).toMatchObject({ type: "answer", block: agent });
+    expect(build([tool("shell"), agent, text("Done")])[0].steps).toContain(agent);
+    const background = { ...agent, result: { details: { subagent: { status: "running" } } } };
+    expect(build([background, text("Working")])[0].block).toBe(background);
+  });
+
   test("tool-only turns fold into one collapsed group", () => {
     const segments = build([tool("a"), tool("b")]);
     expect(segments).toHaveLength(1);
