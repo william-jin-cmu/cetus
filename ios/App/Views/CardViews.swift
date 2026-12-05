@@ -197,7 +197,7 @@ struct ArtifactCard: View {
         .sheet(isPresented: $viewing) {
             ArtifactViewer(artifact: artifact, format: format)
         }
-        .task(id: artifact.path) {
+        .task(id: artifact.readPath) {
             #if DEBUG
             // `-demoOpenArtifact <name>` (with `-demoSnapshot`): open its viewer.
             if UserDefaults.standard.string(forKey: "demoOpenArtifact") == artifact.name { open() }
@@ -207,12 +207,12 @@ struct ArtifactCard: View {
                 return
             }
             guard isImage, preview == nil else { return }
-            if let hit = Self.previews.object(forKey: artifact.path as NSString) {
+            if let hit = Self.previews.object(forKey: artifact.readPath as NSString) {
                 preview = hit
                 return
             }
             guard let data = try? await readPreview(), let image = UIImage(data: data) else { return }
-            Self.previews.setObject(image, forKey: artifact.path as NSString)
+            Self.previews.setObject(image, forKey: artifact.readPath as NSString)
             preview = image
         }
     }
@@ -231,7 +231,7 @@ struct ArtifactCard: View {
     }
 
     private func readPreview() async throws -> Data {
-        let reply = try await store.request("artifacts.read", ["path": .string(artifact.path), "preview": .bool(true)])
+        let reply = try await store.request("artifacts.read", ["path": .string(artifact.readPath), "preview": .bool(true)])
         guard let data = reply["data"].string.flatMap({ Data(base64Encoded: $0) }) else {
             throw RemoteError.server("The Mac sent no file.")
         }

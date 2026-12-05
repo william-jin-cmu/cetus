@@ -136,6 +136,9 @@ pub async fn read_text_file(path: String) -> CmdResult<String> {
 
 #[host::command]
 pub async fn reveal_in_finder(app: host::AppHandle, path: String) -> CmdResult<()> {
+    if !std::path::Path::new(&path).exists() {
+        return Err("file not found".into());
+    }
     let result = app
         .host_call_async("reveal_item", serde_json::json!({ "path": path }))
         .await;
@@ -176,6 +179,9 @@ pub async fn open_external(app: host::AppHandle, url: String) -> CmdResult<()> {
 /// action across every file type.
 #[host::command]
 pub async fn open_path(app: host::AppHandle, path: String) -> CmdResult<()> {
+    if !std::path::Path::new(&path).exists() {
+        return Err("file not found".into());
+    }
     let result = app
         .host_call_async("open_local_path", serde_json::json!({ "path": path }))
         .await;

@@ -14,7 +14,7 @@ enum ArtifactFiles {
     static func localURL(_ artifact: Artifact) -> URL {
         // One folder per file so two artifacts may share a name.
         FileManager.default.temporaryDirectory
-            .appendingPathComponent("artifacts/\(stableHash(artifact.path))-\(artifact.sizeBytes)", isDirectory: true)
+            .appendingPathComponent("artifacts/\(stableHash(artifact.readPath))-\(artifact.sizeBytes)", isDirectory: true)
             .appendingPathComponent(artifact.name)
     }
 
@@ -25,7 +25,7 @@ enum ArtifactFiles {
 
     static func fetch(_ artifact: Artifact, store: RemoteStore) async throws -> URL {
         if let url = cached(artifact) { return url }
-        if let running = inFlight[artifact.path] { return try await running.value }
+        if let running = inFlight[artifact.readPath] { return try await running.value }
         let task = Task<URL, Error> {
             #if DEBUG
             // `-demoSnapshot` has no Mac to ask; the simulator can read the
@@ -34,11 +34,11 @@ enum ArtifactFiles {
                 let url = localURL(artifact)
                 try FileManager.default.createDirectory(at: url.deletingLastPathComponent(), withIntermediateDirectories: true)
                 try? FileManager.default.removeItem(at: url)
-                try FileManager.default.copyItem(at: URL(fileURLWithPath: artifact.path), to: url)
+                try FileManager.default.copyItem(at: URL(fileURLWithPath: artifact.readPath), to: url)
                 return url
             }
             #endif
-            let reply = try await store.request("artifacts.read", ["path": .string(artifact.path), "preview": .bool(false)])
+            let reply = try await store.request("artifacts.read", ["path": .string(artifact.readPath), "preview": .bool(false)])
             guard let data = reply["data"].string.flatMap({ Data(base64Encoded: $0) }) else {
                 throw RemoteError.server("The Mac sent no file.")
             }
@@ -47,8 +47,8 @@ enum ArtifactFiles {
             try data.write(to: url, options: .atomic)
             return url
         }
-        inFlight[artifact.path] = task
-        defer { inFlight[artifact.path] = nil }
+        inFlight[artifact.readPath] = task
+        defer { inFlight[artifact.readPath] = nil }
         return try await task.value
     }
 

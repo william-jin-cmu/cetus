@@ -19,6 +19,7 @@ use artifacts::{
 mod claude_session;
 pub use claude_session::{spawn_claude_session, ClaudeSessionHandle};
 mod acp_session;
+mod opencode_permissions;
 pub use acp_session::{
     probe_acp_commands, probe_antigravity_catalog, probe_opencode_catalog, spawn_acp_session,
     AcpPermissionAnswer, AcpSessionHandle,
@@ -698,12 +699,9 @@ impl EventTranslator {
         self.pending_steer.push(message);
     }
 
-    /// Splice Codex `turn/steer` input into the persisted transcript when the
-    /// app-server announces its `userMessage` item. Waiting for that item
-    /// preserves the real order relative to any assistant delta already in
-    /// flight; persisting at button-click time would put the steer before the
-    /// assistant work it actually redirected.
-    fn splice_codex_steer(&mut self) -> Vec<Value> {
+    /// Close the current assistant segment and record steering input before
+    /// the assistant continues. In-flight tool calls retain their identities.
+    fn splice_pending_steer(&mut self) -> Vec<Value> {
         if self.pending_steer.is_empty() {
             return Vec::new();
         }

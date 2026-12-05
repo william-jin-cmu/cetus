@@ -120,6 +120,77 @@ pub(super) fn persist_tool_output(dir: Option<&Path>, id: &str, output: &str) ->
 
 pub(super) static ARTIFACT_SEQUENCE: AtomicU64 = AtomicU64::new(1);
 
+/// Cap snapshot size so multi-hundred-MB videos or archives don't secretly pin
+/// gigabytes of APFS blocks after the user deletes the original file.
+pub(super) const ARTIFACT_SNAPSHOT_MAX_BYTES: u64 = 50 * 1024 * 1024;
+
+#[cfg(target_os = "macos")]
+fn try_clonefile(src: &Path, dst: &Path) -> bool {
+    use std::ffi::CString;
+    use std::os::unix::ffi::OsStrExt;
+    extern "C" {
+        fn clonefile(
+            src: *const std::ffi::c_char,
+            dst: *const std::ffi::c_char,
+            flags: u32,
+        ) -> std::ffi::c_int;
+    }
+    let Ok(src_c) = CString::new(src.as_os_str().as_bytes()) else {
+        return false;
+    };
+    let Ok(dst_c) = CString::new(dst.as_os_str().as_bytes()) else {
+        return false;
+    };
+    // SAFETY: both pointers are NUL-terminated C strings valid for the call.
+    unsafe { clonefile(src_c.as_ptr(), dst_c.as_ptr(), 0) == 0 }
+}
+
+#[cfg(not(target_os = "macos"))]
+fn try_clonefile(_src: &Path, _dst: &Path) -> bool {
+    false
+}
+
+/// Snapshot a delivered artifact into `<artifact_dir>/snapshots/<id>/<name>`
+/// using APFS CoW `clonefile` on macOS (falling back to a regular copy).
+/// Preserving the original basename keeps Save-As filenames, Quick Look, and
+/// MIME sniffing intact even if the workspace copy is later moved or deleted.
+pub(super) fn snapshot_artifact(
+    source: &Path,
+    size_bytes: u64,
+    artifact_dir: Option<&Path>,
+) -> Option<PathBuf> {
+    if size_bytes > ARTIFACT_SNAPSHOT_MAX_BYTES {
+        return None;
+    }
+    let dir = artifact_dir?;
+    if source.starts_with(dir) {
+        return None;
+    }
+    if let Ok(canon_dir) = dir.canonicalize() {
+        if source.starts_with(&canon_dir) {
+            return None;
+        }
+    }
+    let millis = SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .ok()?
+        .as_millis();
+    let seq = ARTIFACT_SEQUENCE.fetch_add(1, Ordering::Relaxed);
+    let pid = std::process::id();
+    let snap_dir = dir.join("snapshots").join(format!("{millis}-{pid}-{seq}"));
+    std::fs::create_dir_all(&snap_dir).ok()?;
+    let file_name = source
+        .file_name()
+        .filter(|name| !name.is_empty())
+        .unwrap_or_else(|| std::ffi::OsStr::new("artifact"));
+    let dst = snap_dir.join(file_name);
+    if !try_clonefile(source, &dst) && std::fs::copy(source, &dst).is_err() {
+        let _ = std::fs::remove_dir_all(&snap_dir);
+        return None;
+    }
+    Some(dst.canonicalize().unwrap_or(dst))
+}
+
 fn mime_for_path(path: &Path) -> &'static str {
     match path
         .extension()
@@ -199,47 +270,75 @@ fn artifact_kind(mime: &str) -> &'static str {
     }
 }
 
+#[cfg(test)]
 pub(super) fn artifact_details(
     path: &Path,
     mime_override: Option<&str>,
     caption: Option<&str>,
 ) -> Option<Value> {
-    let metadata = std::fs::metadata(path).ok()?;
+    artifact_details_with_snapshot(path, None, None, mime_override, caption)
+}
+
+fn artifact_details_with_snapshot(
+    path: &Path,
+    existing_snapshot: Option<&Path>,
+    artifact_dir: Option<&Path>,
+    mime_override: Option<&str>,
+    caption: Option<&str>,
+) -> Option<Value> {
+    let readable = existing_snapshot.filter(|p| p.is_file()).unwrap_or(path);
+    let metadata = std::fs::metadata(readable).ok()?;
     if !metadata.is_file() {
         return None;
     }
-    let path = path.canonicalize().unwrap_or_else(|_| path.to_path_buf());
+    let canonical_path = path.canonicalize().unwrap_or_else(|_| path.to_path_buf());
     let mime = mime_override
         .filter(|mime| !mime.trim().is_empty())
-        .unwrap_or_else(|| mime_for_path(&path));
-    Some(json!({
+        .unwrap_or_else(|| mime_for_path(&canonical_path));
+    let snapshot_path = match existing_snapshot.filter(|p| p.is_file()) {
+        Some(existing) => Some(
+            existing
+                .canonicalize()
+                .unwrap_or_else(|_| existing.to_path_buf()),
+        ),
+        None => snapshot_artifact(&canonical_path, metadata.len(), artifact_dir),
+    };
+    let mut details = json!({
         "kind": "artifact",
         "artifactKind": artifact_kind(mime),
-        "path": path.to_string_lossy(),
-        "name": path.file_name().and_then(|n| n.to_str()).unwrap_or("artifact"),
+        "path": canonical_path.to_string_lossy(),
+        "name": canonical_path.file_name().and_then(|n| n.to_str()).unwrap_or("artifact"),
         "mimeType": mime,
         "caption": caption.filter(|s| !s.trim().is_empty()),
         "sizeBytes": metadata.len(),
-    }))
+    });
+    if let Some(snap) = snapshot_path {
+        details["snapshotPath"] = json!(snap.to_string_lossy());
+    }
+    Some(details)
 }
 
-fn resolve_file_path(raw: &str, cwd: Option<&Path>) -> Option<PathBuf> {
+fn resolve_path(raw: &str, cwd: Option<&Path>) -> Option<PathBuf> {
     let raw = raw.trim().trim_matches(|c: char| {
         matches!(
             c,
             '"' | '\'' | '`' | '<' | '>' | '(' | ')' | '[' | ']' | ',' | ';'
         )
     });
-    if raw.is_empty() || raw.starts_with("data:") || raw.contains("\0") {
+    if raw.is_empty() || raw.starts_with("data:") || raw.contains('\0') {
         return None;
     }
     let path = PathBuf::from(raw);
-    let path = if path.is_absolute() {
-        path
+    if path.is_absolute() {
+        Some(path)
     } else {
-        cwd?.join(path)
-    };
-    path.is_file().then_some(path)
+        Some(cwd?.join(path))
+    }
+}
+
+struct MarkerArtifact {
+    path: PathBuf,
+    snapshot_path: Option<PathBuf>,
 }
 
 /// Extract only Cetus's explicit CLI delivery markers from unstructured text.
@@ -249,40 +348,84 @@ fn resolve_file_path(raw: &str, cwd: Option<&Path>) -> Option<PathBuf> {
 /// `saved to` prose as delivery intent makes those files appear in chat even
 /// though the agent never sent them. Delivery requires `cetus artifact <path>`
 /// or explicit structured artifact details from `send_artifact`.
-fn paths_from_text(text: &str, cwd: Option<&Path>) -> Vec<PathBuf> {
-    let mut paths = Vec::new();
+fn markers_from_text(text: &str, cwd: Option<&Path>) -> Vec<MarkerArtifact> {
+    let mut markers = Vec::new();
     for line in text.lines() {
         if let Some(json) = line.strip_prefix("CETUS_ARTIFACT:") {
             if let Ok(value) = serde_json::from_str::<Value>(json.trim()) {
-                if let Some(path) = value
+                let Some(path) = value
                     .get("path")
                     .and_then(Value::as_str)
-                    .and_then(|p| resolve_file_path(p, cwd))
-                {
-                    paths.push(path);
+                    .and_then(|p| resolve_path(p, cwd))
+                else {
+                    continue;
+                };
+                let snapshot_path = value
+                    .get("snapshotPath")
+                    .and_then(Value::as_str)
+                    .and_then(|p| resolve_path(p, cwd))
+                    .filter(|p| p.is_file());
+                if path.is_file() || snapshot_path.is_some() {
+                    markers.push(MarkerArtifact {
+                        path,
+                        snapshot_path,
+                    });
                 }
             }
         }
     }
-    paths
+    markers
 }
 
 /// Ordinary runtime images, files and paths are observations, not deliveries.
-fn collect_artifacts(value: &Value, cwd: Option<&Path>, out: &mut Vec<Value>) {
+fn collect_artifacts(
+    value: &Value,
+    artifact_dir: Option<&Path>,
+    cwd: Option<&Path>,
+    out: &mut Vec<Value>,
+) {
     match value {
-        Value::String(text) => out.extend(
-            paths_from_text(text, cwd)
-                .into_iter()
-                .filter_map(|path| artifact_details(&path, None, None)),
-        ),
+        Value::String(text) => out.extend(markers_from_text(text, cwd).into_iter().filter_map(
+            |marker| {
+                artifact_details_with_snapshot(
+                    &marker.path,
+                    marker.snapshot_path.as_deref(),
+                    artifact_dir,
+                    None,
+                    None,
+                )
+            },
+        )),
         Value::Array(items) => {
             for item in items {
-                collect_artifacts(item, cwd, out);
+                collect_artifacts(item, artifact_dir, cwd, out);
             }
         }
         Value::Object(object) => {
             if object.get("kind").and_then(Value::as_str) == Some("artifact") {
-                out.push(value.clone());
+                let mut cloned = value.clone();
+                let has_snapshot = cloned
+                    .get("snapshotPath")
+                    .and_then(Value::as_str)
+                    .is_some_and(|s| !s.is_empty());
+                if !has_snapshot {
+                    if let Some(path_str) = cloned.get("path").and_then(Value::as_str) {
+                        let source = Path::new(path_str);
+                        if let Ok(meta) = std::fs::metadata(source) {
+                            if meta.is_file() {
+                                let canonical = source
+                                    .canonicalize()
+                                    .unwrap_or_else(|_| source.to_path_buf());
+                                if let Some(snap) =
+                                    snapshot_artifact(&canonical, meta.len(), artifact_dir)
+                                {
+                                    cloned["snapshotPath"] = json!(snap.to_string_lossy());
+                                }
+                            }
+                        }
+                    }
+                }
+                out.push(cloned);
                 return;
             }
             for (key, child) in object {
@@ -301,7 +444,7 @@ fn collect_artifacts(value: &Value, cwd: Option<&Path>, out: &mut Vec<Value>) {
                         | "url"
                         | "source"
                 ) {
-                    collect_artifacts(child, cwd, out);
+                    collect_artifacts(child, artifact_dir, cwd, out);
                 }
             }
         }
@@ -311,11 +454,11 @@ fn collect_artifacts(value: &Value, cwd: Option<&Path>, out: &mut Vec<Value>) {
 
 pub(super) fn extracted_artifact_details(
     value: &Value,
-    _artifact_dir: Option<&Path>,
+    artifact_dir: Option<&Path>,
     cwd: Option<&Path>,
 ) -> Option<Value> {
     let mut artifacts = Vec::new();
-    collect_artifacts(value, cwd, &mut artifacts);
+    collect_artifacts(value, artifact_dir, cwd, &mut artifacts);
     let mut seen = HashSet::new();
     artifacts.retain(|artifact| {
         artifact

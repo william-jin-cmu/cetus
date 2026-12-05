@@ -365,7 +365,85 @@ fn text_field(v: Value) -> String {
     }
 }
 
+const ARTIFACT_SNAPSHOT_MAX_BYTES: u64 = 50 * 1024 * 1024;
+
+#[cfg(target_os = "macos")]
+fn try_clonefile(src: &std::path::Path, dst: &std::path::Path) -> bool {
+    use std::ffi::CString;
+    use std::os::unix::ffi::OsStrExt;
+    extern "C" {
+        fn clonefile(
+            src: *const std::ffi::c_char,
+            dst: *const std::ffi::c_char,
+            flags: u32,
+        ) -> std::ffi::c_int;
+    }
+    let Ok(src_c) = CString::new(src.as_os_str().as_bytes()) else {
+        return false;
+    };
+    let Ok(dst_c) = CString::new(dst.as_os_str().as_bytes()) else {
+        return false;
+    };
+    unsafe { clonefile(src_c.as_ptr(), dst_c.as_ptr(), 0) == 0 }
+}
+
+#[cfg(not(target_os = "macos"))]
+fn try_clonefile(_src: &std::path::Path, _dst: &std::path::Path) -> bool {
+    false
+}
+
+fn snapshot_into(
+    source: &std::path::Path,
+    size_bytes: u64,
+    artifacts_dir: &std::path::Path,
+) -> Option<std::path::PathBuf> {
+    if size_bytes > ARTIFACT_SNAPSHOT_MAX_BYTES {
+        return None;
+    }
+    if source.starts_with(artifacts_dir) {
+        return None;
+    }
+    if let Ok(canon_dir) = artifacts_dir.canonicalize() {
+        if source.starts_with(&canon_dir) {
+            return None;
+        }
+    }
+    let millis = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .ok()?
+        .as_millis();
+    let pid = std::process::id();
+    let nanos = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .ok()?
+        .subsec_nanos();
+    let snap_dir = artifacts_dir
+        .join("snapshots")
+        .join(format!("{millis}-{pid}-{nanos}"));
+    std::fs::create_dir_all(&snap_dir).ok()?;
+    let file_name = source
+        .file_name()
+        .filter(|n| !n.is_empty())
+        .unwrap_or_else(|| std::ffi::OsStr::new("artifact"));
+    let dst = snap_dir.join(file_name);
+    if !try_clonefile(source, &dst) && std::fs::copy(source, &dst).is_err() {
+        let _ = std::fs::remove_dir_all(&snap_dir);
+        return None;
+    }
+    Some(dst.canonicalize().unwrap_or(dst))
+}
+
 fn artifact_marker(raw: &str) -> Result<String, String> {
+    let artifacts_dir = std::env::var_os("CETUS_ARTIFACTS_DIR")
+        .filter(|v| !v.is_empty())
+        .map(std::path::PathBuf::from);
+    artifact_marker_with_dir(raw, artifacts_dir.as_deref())
+}
+
+fn artifact_marker_with_dir(
+    raw: &str,
+    artifacts_dir: Option<&std::path::Path>,
+) -> Result<String, String> {
     let path = std::path::PathBuf::from(raw);
     let path = if path.is_absolute() {
         path
@@ -383,10 +461,11 @@ fn artifact_marker(raw: &str) -> Result<String, String> {
         ));
     }
     let path = path.canonicalize().unwrap_or(path);
-    Ok(format!(
-        "CETUS_ARTIFACT:{}",
-        json!({ "path": path.to_string_lossy(), "sizeBytes": metadata.len() })
-    ))
+    let mut payload = json!({ "path": path.to_string_lossy(), "sizeBytes": metadata.len() });
+    if let Some(snap) = artifacts_dir.and_then(|dir| snapshot_into(&path, metadata.len(), dir)) {
+        payload["snapshotPath"] = json!(snap.to_string_lossy());
+    }
+    Ok(format!("CETUS_ARTIFACT:{payload}"))
 }
 
 fn parse_json(s: &str) -> Result<Value, String> {
@@ -603,5 +682,28 @@ mod tests {
         );
         assert_eq!(payload["sizeBytes"], json!(7));
         let _ = std::fs::remove_file(path);
+    }
+
+    #[test]
+    fn artifact_command_snapshots_when_artifacts_dir_is_provided() {
+        let root = std::env::temp_dir().join(format!("cetus-cli-snap-{}", std::process::id()));
+        let workspace = root.join("workspace");
+        let store = root.join("store");
+        std::fs::create_dir_all(&workspace).unwrap();
+        std::fs::create_dir_all(&store).unwrap();
+
+        let file = workspace.join("preview.png");
+        std::fs::write(&file, b"png-v1").unwrap();
+
+        let marker = artifact_marker_with_dir(file.to_str().unwrap(), Some(&store)).unwrap();
+        let payload: Value =
+            serde_json::from_str(marker.strip_prefix("CETUS_ARTIFACT:").unwrap()).unwrap();
+        let snap = std::path::PathBuf::from(payload["snapshotPath"].as_str().unwrap());
+        assert_eq!(snap.file_name().unwrap(), "preview.png");
+
+        std::fs::remove_file(&file).unwrap();
+        assert_eq!(std::fs::read(&snap).unwrap(), b"png-v1");
+
+        let _ = std::fs::remove_dir_all(root);
     }
 }

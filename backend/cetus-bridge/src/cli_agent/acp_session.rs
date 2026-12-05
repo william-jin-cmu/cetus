@@ -1,12 +1,14 @@
 use super::dsh::{
     dsh_config_updates, dsh_dotenv, dsh_home, dsh_prepare_runtime, dsh_require_supported_version,
 };
+use super::opencode_permissions::{approval_card, OpenCodePermissions};
 use super::{acp_commands_event, CliBackend, CliRunOpts, CliTurnOutcome, EventTranslator};
 use crate::bridge::RuntimeEvent;
 use crate::pi_rpc::EventSink;
 use anyhow::{Context, Result};
+use futures_util::stream::{BoxStream, StreamExt};
 use serde_json::{json, Value};
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::path::{Path, PathBuf};
 use std::process::Stdio;
 use std::sync::Arc;
@@ -363,6 +365,10 @@ pub async fn probe_acp_commands(backend: CliBackend, cwd: &Path) -> Result<Vec<V
 #[derive(Clone)]
 pub struct AcpSessionHandle {
     tx: tokio::sync::mpsc::UnboundedSender<AcpSessionCommand>,
+    // Counts OpenCode prompts awaiting a response, including accepted commands
+    // that the session loop has yet to write.
+    // Settlement and steer admission must agree on who owns a late prompt.
+    opencode_pending_prompts: Option<Arc<std::sync::Mutex<usize>>>,
 }
 
 enum AcpSessionCommand {
@@ -371,6 +377,11 @@ enum AcpSessionCommand {
         images: Vec<(String, String)>,
         sink: Arc<dyn EventSink>,
         outcome: tokio::sync::oneshot::Sender<CliTurnOutcome>,
+    },
+    Steer {
+        prompt: String,
+        images: Vec<(String, String)>,
+        message: Value,
     },
     RespondPermission {
         request_id: Value,
@@ -388,6 +399,14 @@ impl AcpSessionHandle {
         sink: Arc<dyn EventSink>,
     ) -> Result<tokio::sync::oneshot::Receiver<CliTurnOutcome>> {
         let (tx, rx) = tokio::sync::oneshot::channel();
+        let mut pending = self
+            .opencode_pending_prompts
+            .as_ref()
+            .map(|count| count.lock().unwrap());
+        anyhow::ensure!(
+            !pending.as_deref().is_some_and(|count| *count > 0),
+            "OpenCode turn already running"
+        );
         self.tx
             .send(AcpSessionCommand::StartTurn {
                 prompt,
@@ -396,7 +415,34 @@ impl AcpSessionHandle {
                 outcome: tx,
             })
             .map_err(|_| anyhow::anyhow!("ACP session has exited"))?;
+        if let Some(count) = pending.as_mut() {
+            **count = 1;
+        }
         Ok(rx)
+    }
+
+    pub fn try_steer(
+        &self,
+        prompt: String,
+        images: Vec<(String, String)>,
+        message: Value,
+    ) -> Result<bool> {
+        let Some(count) = &self.opencode_pending_prompts else {
+            return Ok(false);
+        };
+        let mut count = count.lock().unwrap();
+        if *count == 0 {
+            return Ok(false);
+        }
+        self.tx
+            .send(AcpSessionCommand::Steer {
+                prompt,
+                images,
+                message,
+            })
+            .map_err(|_| anyhow::anyhow!("OpenCode session has exited"))?;
+        *count += 1;
+        Ok(true)
     }
 
     pub fn respond_permission(&self, request_id: Value, allow: bool) -> Result<()> {
@@ -432,7 +478,10 @@ impl AcpSessionHandle {
 }
 
 struct ActiveAcpTurn {
-    request_id: Value,
+    child_permissions: Option<BoxStream<'static, Result<Vec<Value>>>>,
+    shown_permissions: HashSet<String>,
+    prompt_ids: HashSet<u64>,
+    prompt_error: Option<String>,
     sink: Arc<dyn EventSink>,
     outcome: tokio::sync::oneshot::Sender<CliTurnOutcome>,
     translator: EventTranslator,
@@ -445,6 +494,27 @@ fn emit_protocol(sink: &Arc<dyn EventSink>, conversation_id: &Option<String>, ev
             event,
         });
     }
+}
+
+async fn acp_prompt(
+    stdin: &mut tokio::process::ChildStdin,
+    session: &str,
+    id: u64,
+    prompt: String,
+    images: Vec<(String, String)>,
+) -> std::io::Result<()> {
+    let mut blocks = vec![json!({"type":"text", "text":prompt})];
+    blocks.extend(
+        images
+            .into_iter()
+            .map(|(mime_type, data)| json!({"type":"image", "mimeType":mime_type, "data":data})),
+    );
+    acp_write(
+        stdin,
+        &json!({"jsonrpc":"2.0", "method":"session/prompt", "id":id,
+        "params":{"sessionId":session, "prompt":blocks}}),
+    )
+    .await
 }
 
 async fn acp_write(stdin: &mut tokio::process::ChildStdin, value: &Value) -> std::io::Result<()> {
@@ -651,6 +721,9 @@ pub fn spawn_acp_session(
     for (key, value) in extra_env {
         command.env(key, value);
     }
+    let opencode = (backend == CliBackend::OpenCode)
+        .then(|| OpenCodePermissions::configure(&mut command, cwd))
+        .transpose()?;
     let antigravity_auth = if backend == CliBackend::Antigravity {
         configure_antigravity(&mut command)
     } else {
@@ -670,7 +743,12 @@ pub fn spawn_acp_session(
         .clone()
         .unwrap_or_else(|| env!("CARGO_PKG_VERSION").to_string());
     let (tx, mut rx) = tokio::sync::mpsc::unbounded_channel();
-    let handle = AcpSessionHandle { tx };
+    let opencode_pending_prompts =
+        (backend == CliBackend::OpenCode).then(|| Arc::new(std::sync::Mutex::new(0)));
+    let handle = AcpSessionHandle {
+        tx,
+        opencode_pending_prompts: opencode_pending_prompts.clone(),
+    };
 
     tokio::spawn(async move {
         // Bounded stderr head: a handshake failure's JSON-RPC error is usually
@@ -1029,19 +1107,9 @@ pub fn spawn_acp_session(
                             Some(preamble) => format!("{preamble}\n\n{prompt}"),
                             None => prompt,
                         };
-                        let mut blocks = vec![json!({ "type": "text", "text": prompt })];
-                        blocks.extend(images.into_iter().map(|(mime_type, data)| {
-                            json!({ "type": "image", "mimeType": mime_type, "data": data })
-                        }));
-                        let request_id = json!(next_id);
+                        let request_id = next_id;
                         next_id += 1;
-                        let request = json!({
-                            "jsonrpc": "2.0",
-                            "id": request_id,
-                            "method": "session/prompt",
-                            "params": { "sessionId": session_id, "prompt": blocks }
-                        });
-                        if let Err(error) = acp_write(&mut stdin, &request).await {
+                        if let Err(error) = acp_prompt(&mut stdin, &session_id, request_id, prompt, images).await {
                             let msg = format!("ACP stdin closed: {error}");
                             emit_protocol(
                                 &sink,
@@ -1059,9 +1127,40 @@ pub fn spawn_acp_session(
                             });
                             break;
                         }
-                        active = Some(ActiveAcpTurn { request_id, sink, outcome, translator });
+                        active = Some(ActiveAcpTurn {
+                            child_permissions: opencode.as_ref().map(|server| server.watch(session_id.clone(), opts.bypass_approvals)),
+                            shown_permissions: HashSet::new(), prompt_ids: HashSet::from([request_id]),
+                            prompt_error: None, sink, outcome, translator,
+                        });
+                    }
+                    Some(AcpSessionCommand::Steer { prompt, images, message }) => {
+                        let Some(turn) = active.as_mut() else { continue };
+                        let id = next_id;
+                        next_id += 1;
+                        // OpenCode merges overlapping prompts on the same session into
+                        // its running loop. Each RPC still gets its own response.
+                        if acp_prompt(&mut stdin, &session_id, id, prompt, images).await.is_err() {
+                            break;
+                        }
+                        turn.prompt_ids.insert(id);
+                        turn.translator.queue_steer(message.clone());
+                        let mut events = turn.translator.splice_pending_steer();
+                        events.push(json!({"type": "message_start", "message": message}));
+                        emit_protocol(&turn.sink, &conversation_id, events);
                     }
                     Some(AcpSessionCommand::RespondPermission { request_id, answer }) => {
+                        if let (Some(server), Some(turn), Some(id)) = (
+                            &opencode, active.as_mut(), request_id.as_str().and_then(|s| s.strip_prefix("opencode-child:"))
+                        ) {
+                            if turn.shown_permissions.contains(id) {
+                                if let Err(error) = server.reply(id, answer).await {
+                                    turn.shown_permissions.remove(id);
+                                    tracing::warn!("OpenCode child permission reply failed: {error}");
+                                    // The next snapshot presents the still-pending card again.
+                                }
+                            }
+                            continue;
+                        }
                         let key = request_id.to_string();
                         if let Some(params) = permission_params.remove(&key) {
                             let result = acp_permission_answer_response(&params, answer);
@@ -1082,6 +1181,8 @@ pub fn spawn_acp_session(
                         ).await;
                         permission_params.clear();
                         if let Some(mut turn) = active.take() {
+                            let mut pending = opencode_pending_prompts.as_ref().map(|count| count.lock().unwrap());
+                            if let Some(count) = pending.as_mut() { **count = 0; }
                             emit_protocol(&turn.sink, &conversation_id, turn.translator.finish(None));
                             let streamed = turn.translator.opened;
                             let _ = turn.outcome.send(CliTurnOutcome {
@@ -1099,6 +1200,35 @@ pub fn spawn_acp_session(
                         break;
                     }
                 },
+                Some(snapshot) = async {
+                    match active.as_mut().and_then(|turn| turn.child_permissions.as_mut()) {
+                        Some(stream) => stream.next().await,
+                        None => std::future::pending().await,
+                    }
+                } => {
+                    let requests = match snapshot {
+                        Ok(requests) => requests,
+                        Err(error) => {
+                            tracing::debug!("OpenCode child permission lookup failed: {error}");
+                            continue;
+                        }
+                    };
+                    let turn = active.as_mut().expect("permission stream belongs to active turn");
+                    let pending: HashSet<_> = requests.iter().filter_map(|req| req["id"].as_str()).collect();
+                    turn.shown_permissions.retain(|id| {
+                        if pending.contains(id.as_str()) { return true; }
+                        emit_protocol(&turn.sink, &conversation_id, vec![json!({
+                            "type": "cli_control_resolved", "requestId": format!("opencode-child:{id}")
+                        })]);
+                        false
+                    });
+                    for request in &requests {
+                        let Some(id) = request["id"].as_str() else { continue };
+                        if turn.shown_permissions.insert(id.to_owned()) {
+                            emit_protocol(&turn.sink, &conversation_id, vec![approval_card(id, request)]);
+                        }
+                    }
+                }
                 line = reader.next_line() => {
                     let line = match line {
                         Ok(Some(line)) => line,
@@ -1168,41 +1298,40 @@ pub fn spawn_acp_session(
                         }
                         continue;
                     }
-                    let response_id = value.get("id");
-                    let is_prompt_response = active
-                        .as_ref()
-                        .is_some_and(|turn| response_id == Some(&turn.request_id));
-                    if is_prompt_response {
-                        let mut turn = active.take().expect("active turn exists");
-                        // Requests the agent gave up on when the turn ended;
-                        // their cards are already cleared by `agent_end`.
-                        permission_params.clear();
-                        let error = value
-                            .get("error")
-                            .map(Value::to_string)
-                            .or_else(|| acp_stop_reason_error(&value));
-                        emit_protocol(
-                            &turn.sink,
-                            &conversation_id,
-                            turn.translator.finish(error.as_deref()),
-                        );
-                        let streamed = turn.translator.opened;
-                        let _ = turn.outcome.send(CliTurnOutcome {
-                            resume_id: Some(session_id.clone()),
-                            messages: turn.translator.take_messages(),
-                            aborted: false,
-                            streamed,
-                            resume_rejected: false,
-                            error,
-                        });
+                    if value.get("method").is_some() {
+                        // We advertise no filesystem or terminal capabilities.
+                        if value.get("id").is_some() { acp_decline_request(&mut stdin, &value).await; }
                         continue;
                     }
-                    // We deliberately advertise no client filesystem/terminal
-                    // capabilities. Reject unexpected reverse requests rather
-                    // than leaving the agent waiting forever.
-                    if value.get("method").is_some() && value.get("id").is_some() {
-                        acp_decline_request(&mut stdin, &value).await;
+                    let Some(turn) = active.as_mut() else { continue };
+                    let Some(id) = value.get("id").and_then(Value::as_u64) else { continue };
+                    if !turn.prompt_ids.remove(&id) { continue; }
+                    let error = value.get("error").map(Value::to_string).or_else(|| acp_stop_reason_error(&value));
+                    turn.prompt_error = turn.prompt_error.take().or(error);
+                    // Keep admission locked until agent_end marks the host turn
+                    // closing, so a racing steer can be dispatched after settlement.
+                    let mut pending = opencode_pending_prompts.as_ref().map(|count| count.lock().unwrap());
+                    if let Some(count) = pending.as_mut() {
+                        **count -= 1;
+                        if **count > 0 { continue; }
                     }
+                    let mut turn = active.take().expect("active turn exists");
+                    permission_params.clear();
+                    let error = turn.prompt_error.take();
+                    emit_protocol(
+                        &turn.sink,
+                        &conversation_id,
+                        turn.translator.finish(error.as_deref()),
+                    );
+                    let streamed = turn.translator.opened;
+                    let _ = turn.outcome.send(CliTurnOutcome {
+                        resume_id: Some(session_id.clone()),
+                        messages: turn.translator.take_messages(),
+                        aborted: false,
+                        streamed,
+                        resume_rejected: false,
+                        error,
+                    });
                 }
             }
         }

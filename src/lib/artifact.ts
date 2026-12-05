@@ -8,6 +8,9 @@ export interface ArtifactDetails {
   kind: "artifact";
   artifactKind: "image" | "video" | "audio" | "pdf" | "markdown" | "html" | "text" | "other";
   path: string;
+  /** Immutable CoW snapshot captured at delivery time so previews survive
+   *  moving, overwriting, or deleting the original workspace file. */
+  snapshotPath?: string | null;
   name: string;
   mimeType: string;
   caption: string | null;
@@ -29,6 +32,25 @@ export function artifactsFromDetails(details: unknown): ArtifactDetails[] {
   }
   if (value.artifacts !== undefined) return artifactsFromDetails(value.artifacts);
   return [];
+}
+
+/** Best path for reading/previewing an artifact: prefer its delivery-time
+ *  snapshot so historical cards stay faithful even if the original file moved
+ *  or was overwritten. */
+export function artifactPreviewPath(artifact: Pick<ArtifactDetails, "path" | "snapshotPath">): string {
+  return artifact.snapshotPath || artifact.path;
+}
+
+/** Secondary path to try if `artifactPreviewPath` fails to load (e.g. a
+ *  snapshot directory was purged while the workspace file still exists). */
+export function artifactFallbackPath(artifact: Pick<ArtifactDetails, "path" | "snapshotPath">): string | null {
+  return artifact.snapshotPath && artifact.snapshotPath !== artifact.path ? artifact.path : null;
+}
+
+/** Stable identity for an artifact delivery in preview navigation. Distinct
+ *  snapshots of the same workspace path stay separately navigable. */
+export function artifactKey(artifact: Pick<ArtifactDetails, "path" | "snapshotPath">): string {
+  return artifact.snapshotPath || artifact.path;
 }
 
 /** asset:// URL for an absolute local path — streams without bouncing through Rust. */

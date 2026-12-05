@@ -371,6 +371,12 @@ impl AppState {
         let workspace = crate::folders::ensure_workspace(&self.handle, &conv.workspace_dir)
             .map_err(anyhow::Error::msg)?;
         let mut env = secrets::load_env();
+        env.push((
+            "CETUS_ARTIFACTS_DIR".into(),
+            crate::cli_backend::artifacts_dir(&self.app_data_dir, conv_id)
+                .to_string_lossy()
+                .into_owned(),
+        ));
         // Custom DeepSeek endpoint (proxy / self-host / region). The
         // deepseek-endpoint extension reads this and overrides the provider's
         // baseUrl; absent → pi uses the stock api.deepseek.com.

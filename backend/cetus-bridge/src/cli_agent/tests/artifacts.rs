@@ -231,3 +231,63 @@ fn every_preview_category_and_unknown_extension_is_supported() {
     }
     let _ = std::fs::remove_dir_all(dir);
 }
+
+#[test]
+fn artifact_snapshot_survives_overwrite_and_delete() {
+    let workspace = artifact_test_dir("snap-workspace");
+    let store = artifact_test_dir("snap-store");
+    let file = workspace.join("icon.png");
+    std::fs::write(&file, b"v1-bytes").unwrap();
+
+    let marker = format!("CETUS_ARTIFACT:{}", json!({ "path": file }));
+    let details =
+        extracted_artifact_details(&json!(marker), Some(&store), Some(&workspace)).unwrap();
+    let snap = std::path::PathBuf::from(details["snapshotPath"].as_str().unwrap());
+    assert!(snap.starts_with(store.canonicalize().unwrap()));
+    assert_eq!(snap.file_name().unwrap(), "icon.png");
+
+    // Overwrite and then delete the original workspace file: the snapshot must
+    // still hold the exact delivered v1 bytes.
+    std::fs::write(&file, b"v2-bytes-longer").unwrap();
+    std::fs::remove_file(&file).unwrap();
+    assert_eq!(std::fs::read(&snap).unwrap(), b"v1-bytes");
+
+    let _ = std::fs::remove_dir_all(workspace);
+    let _ = std::fs::remove_dir_all(store);
+}
+
+#[test]
+fn pre_snapshotted_marker_survives_move_before_tool_completes() {
+    let workspace = artifact_test_dir("presnap-workspace");
+    let store = artifact_test_dir("presnap-store");
+    let file = workspace.join("logo.png");
+    std::fs::write(&file, b"logo-bytes").unwrap();
+    let canonical = file.canonicalize().unwrap();
+
+    let snap_dir = store.join("snapshots").join("1");
+    std::fs::create_dir_all(&snap_dir).unwrap();
+    let snap = snap_dir.join("logo.png");
+    std::fs::copy(&file, &snap).unwrap();
+
+    // Simulate `cetus artifact logo.png && mv logo.png elsewhere` completing
+    // before the bridge parses stdout.
+    std::fs::remove_file(&file).unwrap();
+
+    let marker = format!(
+        "CETUS_ARTIFACT:{}",
+        json!({ "path": canonical, "snapshotPath": snap })
+    );
+    let details =
+        extracted_artifact_details(&json!(marker), Some(&store), Some(&workspace)).unwrap();
+    assert_eq!(details["path"], json!(canonical.to_string_lossy()));
+    assert_eq!(details["name"], json!("logo.png"));
+    assert_eq!(details["artifactKind"], json!("image"));
+    assert_eq!(details["sizeBytes"], json!(10));
+    assert_eq!(
+        std::fs::read(details["snapshotPath"].as_str().unwrap()).unwrap(),
+        b"logo-bytes"
+    );
+
+    let _ = std::fs::remove_dir_all(workspace);
+    let _ = std::fs::remove_dir_all(store);
+}

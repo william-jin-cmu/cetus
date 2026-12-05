@@ -184,16 +184,37 @@ pub fn dispatch_turn(
         // Idle: fall through to a normal turn.
     }
 
-    // ACP has no same-turn steering primitive: `session/prompt` is one call
-    // per turn. Steer the way the Codex app used to — cancel the running turn
-    // (its partial output persists with the outcome), then resume the session
-    // with the new message once it settles.
     if backend.is_acp() {
-        if let Some(done) = state.cli_turn_done_if_closing(&conv.id) {
-            redispatch_after_settle(handle, conv.id.clone(), message.to_string(), images, done);
-            return Ok(());
+        // OpenCode accepts overlapping prompts on the parent session. Cancelling
+        // that session would also cancel the task-tool children it is awaiting.
+        if backend == cetus_bridge::cli_agent::CliBackend::OpenCode
+            && state.cli_turn_active(&conv.id)
+        {
+            if let Some(session) = state.acp_session(&conv.id) {
+                let blocks = images
+                    .iter()
+                    .map(|img| (img.mime_type.clone(), img.data.clone()))
+                    .collect();
+                if session
+                    .try_steer(
+                        format!("{message}{image_refs}"),
+                        blocks,
+                        cli_user_message_json(message, &images),
+                    )
+                    .map_err(|error| error.to_string())?
+                {
+                    return Ok(());
+                }
+            }
         }
-        if let Some(done) = state.cli_interrupt_turn(&conv.id) {
+        let done = if backend == cetus_bridge::cli_agent::CliBackend::OpenCode {
+            state.cli_turn_done_if_closing(&conv.id)
+        } else {
+            state
+                .cli_turn_done_if_closing(&conv.id)
+                .or_else(|| state.cli_interrupt_turn(&conv.id))
+        };
+        if let Some(done) = done {
             redispatch_after_settle(handle, conv.id.clone(), message.to_string(), images, done);
             return Ok(());
         }
@@ -241,6 +262,14 @@ pub fn dispatch_turn(
     ));
     // Who's calling, for `cetus thread …` (threads report back here).
     env.push(("CETUS_CONVERSATION_ID".to_string(), conv.id.clone()));
+    // Snapshot dir for `cetus artifact <path>` so delivered files stay viewable
+    // even if the agent moves, overwrites, or deletes the original file.
+    env.push((
+        "CETUS_ARTIFACTS_DIR".to_string(),
+        artifacts_dir(&state.app_data_dir, &conv.id)
+            .to_string_lossy()
+            .into_owned(),
+    ));
     // Every dispatch advances the conversation's generation, standing down any
     // auto-retry scheduled against the previous turn's transient failure —
     // whatever is dispatching now (user send, steer redispatch, the retry
@@ -617,6 +646,12 @@ pub async fn compact_codex_conversation(
                 ),
             ));
             env.push(("CETUS_CONVERSATION_ID".to_string(), conv.id.clone()));
+            env.push((
+                "CETUS_ARTIFACTS_DIR".to_string(),
+                artifacts_dir(&state.app_data_dir, &conv.id)
+                    .to_string_lossy()
+                    .into_owned(),
+            ));
             let opts = cetus_bridge::cli_agent::CliRunOpts {
                 model: (!conv.cli_model.trim().is_empty())
                     .then(|| conv.cli_model.trim().to_string()),

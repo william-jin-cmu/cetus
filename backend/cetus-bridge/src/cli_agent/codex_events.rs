@@ -85,7 +85,7 @@ impl EventTranslator {
                     return Vec::new();
                 }
                 if item_ty == "user_message" {
-                    return self.splice_codex_steer();
+                    return self.splice_pending_steer();
                 }
                 if item_ty == "collab_agent_tool_call" {
                     if item.get("tool").and_then(|t| t.as_str()) != Some("spawnAgent") {

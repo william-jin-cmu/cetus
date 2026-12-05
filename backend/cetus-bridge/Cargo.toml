@@ -14,3 +14,4 @@ reqwest = { version = "0.12", default-features = false, features = ["json", "rus
 serde_json = "1"
 tokio = { version = "1", features = ["io-util", "macros", "process", "rt-multi-thread", "sync", "time"] }
 tracing = "0.1"
+uuid = { version = "1", features = ["v4"] }

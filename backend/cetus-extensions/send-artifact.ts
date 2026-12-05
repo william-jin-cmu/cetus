@@ -12,11 +12,43 @@
  * exported PDFs, etc. — instead of just printing the path.
  */
 
-import { promises as fs } from "node:fs";
-import { extname, isAbsolute, resolve, basename } from "node:path";
+import { constants as fsConstants, promises as fs } from "node:fs";
+import { extname, isAbsolute, resolve, basename, join, sep } from "node:path";
 import { Type } from "typebox";
 import { defineTool, type ExtensionAPI } from "@earendil-works/pi-coding-agent";
 import { errMsg } from "./bridge/protocol";
+
+const SNAPSHOT_MAX_BYTES = 50 * 1024 * 1024;
+let snapshotSeq = 0;
+
+async function snapshotArtifact(source: string, sizeBytes: number): Promise<string | null> {
+	if (sizeBytes > SNAPSHOT_MAX_BYTES) return null;
+	const artifactsDir = process.env.CETUS_ARTIFACTS_DIR?.trim();
+	if (!artifactsDir) return null;
+	try {
+		const realSource = await fs.realpath(source).catch(() => source);
+		const realDir = await fs.realpath(artifactsDir).catch(() => resolve(artifactsDir));
+		if (realSource === realDir || realSource.startsWith(realDir + sep)) {
+			return null;
+		}
+		const snapDir = join(
+			artifactsDir,
+			"snapshots",
+			`${Date.now()}-${process.pid}-${++snapshotSeq}`,
+		);
+		await fs.mkdir(snapDir, { recursive: true });
+		const dst = join(snapDir, basename(realSource) || "artifact");
+		try {
+			await fs.copyFile(realSource, dst, fsConstants.COPYFILE_FICLONE);
+		} catch (err) {
+			await fs.rm(snapDir, { recursive: true, force: true }).catch(() => {});
+			throw err;
+		}
+		return await fs.realpath(dst).catch(() => dst);
+	} catch {
+		return null;
+	}
+}
 
 const PARAMS = Type.Object({
 	path: Type.String({
@@ -128,6 +160,7 @@ const sendArtifactTool = defineTool({
 		const mime = params.mime_type?.trim() || detectMime(abs);
 		const kind = artifactKind(mime);
 		const name = basename(abs);
+		const snapshotPath = await snapshotArtifact(abs, stat.size);
 
 		// The model gets a terse text confirmation; the rich payload is in details
 		// so the frontend can render without parsing prose.
@@ -144,6 +177,7 @@ const sendArtifactTool = defineTool({
 				kind: "artifact",
 				artifactKind: kind,
 				path: abs,
+				...(snapshotPath ? { snapshotPath } : {}),
 				name,
 				mimeType: mime,
 				caption: caption ?? null,

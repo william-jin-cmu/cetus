@@ -25,6 +25,7 @@ import {
   FolderOpen,
   FileIcon,
   Headphones,
+  ImageOff,
   Play,
   Code as CodeIcon,
   Presentation,
@@ -49,6 +50,9 @@ import {
 } from "@/components/ui/dialog";
 import { Button } from "@/components/ui/button";
 import {
+  artifactFallbackPath,
+  artifactKey,
+  artifactPreviewPath,
   artifactUrl,
   artifactsFromDetails,
   formatBytes,
@@ -142,7 +146,7 @@ const COPYABLE_KINDS = new Set(["markdown", "text", "html"]);
 export function ArtifactView({ artifact }: Props) {
   const { t } = useTranslation("chat");
   const [open, setOpen] = useState(false);
-  const url = artifactUrl(artifact.path);
+  const url = artifactUrl(artifactPreviewPath(artifact));
   const kindLabel = labelFor(artifact, t);
   const compact =
     !RICH_PREVIEW_KINDS.has(artifact.artifactKind) && !officeKind(artifact);
@@ -262,14 +266,7 @@ function Thumbnail({
   }
   switch (artifact.artifactKind) {
     case "image":
-      return (
-        <img
-          src={url}
-          alt={artifact.caption ?? artifact.name}
-          className="h-full w-full object-cover"
-          loading="lazy"
-        />
-      );
+      return <ImageThumbnail artifact={artifact} />;
     case "video":
       return <VideoThumbnail artifact={artifact} url={url} />;
     case "audio":
@@ -291,7 +288,7 @@ function Thumbnail({
     case "markdown":
       return (
         <TextThumb
-          path={artifact.path}
+          artifact={artifact}
           fallbackIcon={FileText}
           render={(text) => (
             <div className="prose prose-sm dark:prose-invert h-full w-full max-w-none overflow-hidden bg-card p-4 text-xs leading-[1.55] [&>*]:my-1.5 [&>:first-child]:mt-0 [&_h1]:text-base [&_h1]:font-bold [&_h2]:text-sm [&_h2]:font-semibold [&_h3]:text-md [&_h3]:font-semibold [&_pre]:text-2xs">
@@ -310,7 +307,7 @@ function Thumbnail({
     case "text":
       return (
         <TextThumb
-          path={artifact.path}
+          artifact={artifact}
           fallbackIcon={FileText}
           render={(text) => (
             <pre className="h-full w-full overflow-hidden whitespace-pre-wrap bg-card p-4 text-left font-mono text-2xs leading-[1.6] text-foreground/80">
@@ -336,13 +333,73 @@ function Thumbnail({
   }
 }
 
-function useArtifactThumbnail(path: string) {
+function useResolvedImageUrl(artifact: ArtifactDetails) {
+  const primary = artifactUrl(artifactPreviewPath(artifact));
+  const fallbackRaw = artifactFallbackPath(artifact);
+  const fallback = fallbackRaw ? artifactUrl(fallbackRaw) : null;
+  const [src, setSrc] = useState(primary);
+  const [triedFallback, setTriedFallback] = useState(false);
+  const [failed, setFailed] = useState(false);
+
+  useEffect(() => {
+    setSrc(primary);
+    setTriedFallback(false);
+    setFailed(false);
+  }, [primary, fallback]);
+
+  const onError = useCallback(() => {
+    if (!triedFallback && fallback) {
+      setTriedFallback(true);
+      setSrc(fallback);
+      return;
+    }
+    setFailed(true);
+  }, [triedFallback, fallback]);
+
+  return { src, failed, onError };
+}
+
+function ImageThumbnail({ artifact }: { artifact: ArtifactDetails }) {
+  const { t } = useTranslation("chat");
+  const { src, failed, onError } = useResolvedImageUrl(artifact);
+  if (failed) {
+    return (
+      <div className="flex h-full w-full flex-col items-center justify-center gap-2 bg-muted/30 px-4 text-center">
+        <ImageOff className="size-8 text-muted-foreground/45" />
+        <span className="text-xs font-medium text-muted-foreground">
+          {t("artifact.fileMissing")}
+        </span>
+      </div>
+    );
+  }
+  return (
+    <img
+      src={src}
+      alt={artifact.caption ?? artifact.name}
+      className="h-full w-full object-cover"
+      loading="lazy"
+      onError={onError}
+    />
+  );
+}
+
+function useArtifactThumbnail(artifact: ArtifactDetails) {
+  const primary = artifactPreviewPath(artifact);
+  const fallback = artifactFallbackPath(artifact);
   const [thumbnailUrl, setThumbnailUrl] = useState<string | null>(null);
 
   useEffect(() => {
     let cancelled = false;
     setThumbnailUrl(null);
-    invoke<string | null>("get_artifact_thumbnail", { path })
+    const load = async () => {
+      try {
+        return await invoke<string | null>("get_artifact_thumbnail", { path: primary });
+      } catch {
+        if (!fallback) return null;
+        return await invoke<string | null>("get_artifact_thumbnail", { path: fallback });
+      }
+    };
+    load()
       .then((thumbnailPath) => {
         if (!cancelled && thumbnailPath) {
           setThumbnailUrl(artifactUrl(thumbnailPath));
@@ -354,7 +411,7 @@ function useArtifactThumbnail(path: string) {
     return () => {
       cancelled = true;
     };
-  }, [path]);
+  }, [primary, fallback]);
 
   return { thumbnailUrl, clearThumbnail: () => setThumbnailUrl(null) };
 }
@@ -366,7 +423,7 @@ function NativeThumbnail({
   artifact: ArtifactDetails;
   fallback: React.ReactNode;
 }) {
-  const { thumbnailUrl, clearThumbnail } = useArtifactThumbnail(artifact.path);
+  const { thumbnailUrl, clearThumbnail } = useArtifactThumbnail(artifact);
 
   if (!thumbnailUrl) return <>{fallback}</>;
 
@@ -390,7 +447,7 @@ function VideoThumbnail({
   artifact: ArtifactDetails;
   url: string;
 }) {
-  const { thumbnailUrl, clearThumbnail } = useArtifactThumbnail(artifact.path);
+  const { thumbnailUrl, clearThumbnail } = useArtifactThumbnail(artifact);
   const videoRef = useRef<HTMLVideoElement>(null);
 
   const mediaClass = "h-full w-full object-cover";
@@ -433,7 +490,7 @@ function VideoThumbnail({
  *  Quick Look thumbnail (e.g. album art, custom archive icons); falls back
  *  to a kind icon. */
 function CompactThumb({ artifact }: { artifact: ArtifactDetails }) {
-  const { thumbnailUrl, clearThumbnail } = useArtifactThumbnail(artifact.path);
+  const { thumbnailUrl, clearThumbnail } = useArtifactThumbnail(artifact);
   const Icon = artifact.artifactKind === "audio" ? Headphones : FileIcon;
 
   return (
@@ -473,15 +530,15 @@ function IconThumb({
 }
 
 function TextThumb({
-  path,
+  artifact,
   render,
   fallbackIcon: Fallback,
 }: {
-  path: string;
+  artifact: ArtifactDetails;
   render: (text: string) => React.ReactNode;
   fallbackIcon: React.ComponentType<{ className?: string }>;
 }) {
-  const { text, error } = useFileText(path);
+  const { text, error } = useFileText(artifact);
   if (error || text == null) {
     return <IconThumb Icon={Fallback} />;
   }
@@ -503,9 +560,10 @@ function ArtifactPreviewDialog({
   const { t: tc } = useTranslation("common");
 
   const convId = useContext(ArtifactNavContext);
-  // Every artifact this conversation has produced, deduped by path so each
-  // file appears once in the nav order. Collected only while the dialog is
-  // open, so the many closed cards in a long chat don't pay for the scan.
+  // Every artifact this conversation has produced, deduped by artifactKey
+  // (snapshot path when snapshotted, else original path) so distinct versions
+  // across turns remain separately navigable. Collected only while the dialog
+  // is open, so the many closed cards in a long chat don't pay for the scan.
   const sessionArtifacts = useChatStore(
     useShallow((s) => {
       if (!open || !convId) return NO_ARTIFACTS;
@@ -517,8 +575,9 @@ function ArtifactPreviewDialog({
         for (const b of m.blocks) {
           if (b.kind !== "tool_use" || !b.result) continue;
           for (const a of artifactsFromDetails(b.result.details)) {
-            if (!seen.has(a.path)) {
-              seen.add(a.path);
+            const key = artifactKey(a);
+            if (!seen.has(key)) {
+              seen.add(key);
               out.push(a);
             }
           }
@@ -530,23 +589,23 @@ function ArtifactPreviewDialog({
 
   // Which artifact the dialog currently shows; null = the one that was
   // clicked. Reset on close so reopening always starts from the clicked card.
-  const [activePath, setActivePath] = useState<string | null>(null);
+  const [activeKey, setActiveKey] = useState<string | null>(null);
   useEffect(() => {
-    if (!open) setActivePath(null);
+    if (!open) setActiveKey(null);
   }, [open]);
 
-  const currentPath = activePath ?? artifact.path;
-  const index = sessionArtifacts.findIndex((a) => a.path === currentPath);
+  const currentKey = activeKey ?? artifactKey(artifact);
+  const index = sessionArtifacts.findIndex((a) => artifactKey(a) === currentKey);
   const current = index >= 0 ? sessionArtifacts[index] : artifact;
   const count = sessionArtifacts.length;
   const canNavigate = count > 1 && index >= 0;
-  const url = artifactUrl(current.path);
+  const url = artifactUrl(artifactPreviewPath(current));
 
   const step = useCallback(
     (delta: number) => {
       if (!canNavigate) return;
       const next = sessionArtifacts[(index + delta + count) % count];
-      setActivePath(next.path);
+      setActiveKey(artifactKey(next));
     },
     [canNavigate, sessionArtifacts, index, count],
   );
@@ -613,15 +672,13 @@ function ArtifactPreviewDialog({
           </div>
           <div className="flex shrink-0 items-center gap-1">
             {COPYABLE_KINDS.has(current.artifactKind) && (
-              <CopySourceButton path={current.path} />
+              <CopySourceButton artifact={current} />
             )}
             <Button
               type="button"
               size="sm"
               variant="ghost"
-              onClick={() =>
-                invoke("open_path", { path: current.path }).catch(console.error)
-              }
+              onClick={() => openArtifactExternal(current, t)}
               title={t("artifact.openExternal")}
             >
               <ExternalLink className="size-3.5" />
@@ -635,11 +692,7 @@ function ArtifactPreviewDialog({
               type="button"
               size="sm"
               variant="ghost"
-              onClick={() =>
-                invoke("save_artifact_copy", { path: current.path }).catch(
-                  console.error,
-                )
-              }
+              onClick={() => saveArtifactCopy(current, t)}
               title={t("artifact.download")}
             >
               <Download className="size-3.5" />
@@ -649,11 +702,7 @@ function ArtifactPreviewDialog({
               type="button"
               size="sm"
               variant="ghost"
-              onClick={() =>
-                invoke("reveal_in_finder", { path: current.path }).catch(
-                  console.error,
-                )
-              }
+              onClick={() => revealArtifactInFinder(current, t)}
               title={t("artifact.revealInFinder")}
             >
               <FolderOpen className="size-3.5" />
@@ -674,9 +723,9 @@ function ArtifactPreviewDialog({
         </header>
         <div className="relative min-h-0 flex-1">
           <div className="h-full w-full overflow-auto bg-muted/10">
-            {/* Keyed on path so scroll position / media playback reset when
-                paging to another artifact. */}
-            <FullPreview key={current.path} artifact={current} url={url} />
+            {/* Keyed on artifactKey so scroll position / media playback reset
+                when paging to another artifact. */}
+            <FullPreview key={artifactKey(current)} artifact={current} url={url} />
           </div>
           {canNavigate && (
             <>
@@ -709,7 +758,7 @@ function ArtifactPreviewDialog({
 /** Copies the artifact's raw source (not the rendered DOM) to the clipboard.
  *  Reads on click so opening a preview never pays for a file read it may not
  *  need — the rendered preview loads the same text on its own. */
-function CopySourceButton({ path }: { path: string }) {
+function CopySourceButton({ artifact }: { artifact: ArtifactDetails }) {
   const { t: tc } = useTranslation("common");
   const [copied, setCopied] = useState(false);
   const resetTimerRef = useRef<number | null>(null);
@@ -723,7 +772,7 @@ function CopySourceButton({ path }: { path: string }) {
 
   const copy = useCallback(async () => {
     try {
-      const text = await invoke<string>("read_text_file", { path });
+      const text = await readArtifactText(artifact);
       await navigator.clipboard.writeText(text);
       setCopied(true);
       if (resetTimerRef.current != null) window.clearTimeout(resetTimerRef.current);
@@ -731,7 +780,7 @@ function CopySourceButton({ path }: { path: string }) {
     } catch (e) {
       console.error("copy artifact source failed", e);
     }
-  }, [path]);
+  }, [artifact]);
 
   const label = copied ? tc("action.copied") : tc("action.copy");
   return (
@@ -739,6 +788,36 @@ function CopySourceButton({ path }: { path: string }) {
       {copied ? <Check className="size-3.5" /> : <Copy className="size-3.5" />}
       {label}
     </Button>
+  );
+}
+
+function FullImagePreview({ artifact }: { artifact: ArtifactDetails }) {
+  const { t } = useTranslation("chat");
+  const { src, failed, onError } = useResolvedImageUrl(artifact);
+  if (failed) {
+    return (
+      <div className="flex h-full w-full flex-col items-center justify-center gap-2.5 px-6 text-center text-muted-foreground">
+        <ImageOff className="size-12 opacity-40" />
+        <p className="text-sm font-medium text-foreground/80">
+          {t("artifact.fileMissing")}
+        </p>
+        <p className="max-w-xl break-all font-mono text-xs text-muted-foreground/80">
+          {artifact.path}
+        </p>
+      </div>
+    );
+  }
+  return (
+    <div className="flex h-full w-full items-center justify-center p-4">
+      <ImageContextMenu artifact={artifact}>
+        <img
+          src={src}
+          alt={artifact.caption ?? artifact.name}
+          className="max-h-full max-w-full object-contain"
+          onError={onError}
+        />
+      </ImageContextMenu>
+    </div>
   );
 }
 
@@ -760,17 +839,7 @@ function FullPreview({
   }
   switch (artifact.artifactKind) {
     case "image":
-      return (
-        <div className="flex h-full w-full items-center justify-center p-4">
-          <ImageContextMenu artifact={artifact}>
-            <img
-              src={url}
-              alt={artifact.caption ?? artifact.name}
-              className="max-h-full max-w-full object-contain"
-            />
-          </ImageContextMenu>
-        </div>
-      );
+      return <FullImagePreview artifact={artifact} />;
     case "video":
       return (
         <div className="flex h-full w-full items-center justify-center bg-black">
@@ -792,11 +861,11 @@ function FullPreview({
         />
       );
     case "html":
-      return <HtmlPreview path={artifact.path} url={url} name={artifact.name} />;
+      return <HtmlPreview artifact={artifact} baseHref={artifactUrl(artifact.path)} />;
     case "markdown":
       return (
         <FullTextLoader
-          path={artifact.path}
+          artifact={artifact}
           render={(text) => (
             <div className="prose prose-sm dark:prose-invert mx-auto max-w-3xl px-6 py-6">
               <ReactMarkdown
@@ -814,7 +883,7 @@ function FullPreview({
     case "text":
       return (
         <FullTextLoader
-          path={artifact.path}
+          artifact={artifact}
           render={(text) => (
             <pre className="mx-auto max-w-5xl whitespace-pre-wrap px-6 py-6 font-mono text-xs leading-relaxed text-foreground/90">
               {text}
@@ -834,6 +903,85 @@ function FullPreview({
   }
 }
 
+// ---- Artifact actions (snapshot-aware with fallback) --------------------
+
+async function readArtifactText(artifact: ArtifactDetails): Promise<string> {
+  const primary = artifactPreviewPath(artifact);
+  try {
+    return await invoke<string>("read_text_file", { path: primary });
+  } catch (err) {
+    const fallback = artifactFallbackPath(artifact);
+    if (!fallback) throw err;
+    return await invoke<string>("read_text_file", { path: fallback });
+  }
+}
+
+async function openArtifactExternal(artifact: ArtifactDetails, t: Translator): Promise<void> {
+  try {
+    await invoke("open_path", { path: artifact.path });
+    return;
+  } catch {
+    if (artifact.snapshotPath && artifact.snapshotPath !== artifact.path) {
+      try {
+        await invoke("open_path", { path: artifact.snapshotPath });
+        return;
+      } catch {
+        // Fall through to missing toast below.
+      }
+    }
+    toast.error(t("artifact.fileMissing"));
+  }
+}
+
+async function saveArtifactCopy(artifact: ArtifactDetails, t: Translator): Promise<void> {
+  const primary = artifactPreviewPath(artifact);
+  try {
+    await invoke("save_artifact_copy", { path: primary });
+    return;
+  } catch {
+    const fallback = artifactFallbackPath(artifact);
+    if (fallback) {
+      try {
+        await invoke("save_artifact_copy", { path: fallback });
+        return;
+      } catch {
+        // Fall through to missing toast below.
+      }
+    }
+    toast.error(t("artifact.fileMissing"));
+  }
+}
+
+async function revealArtifactInFinder(artifact: ArtifactDetails, t: Translator): Promise<void> {
+  try {
+    await invoke("reveal_in_finder", { path: artifact.path });
+  } catch {
+    toast.error(t("artifact.originalMissing"));
+  }
+}
+
+async function copyArtifactImage(artifact: ArtifactDetails, t: Translator): Promise<void> {
+  const primary = artifactUrl(artifactPreviewPath(artifact));
+  try {
+    await copyImageToClipboard(primary);
+    toast.success(t("artifact.imageCopied"));
+    return;
+  } catch (err) {
+    const fallback = artifactFallbackPath(artifact);
+    if (fallback) {
+      try {
+        await copyImageToClipboard(artifactUrl(fallback));
+        toast.success(t("artifact.imageCopied"));
+        return;
+      } catch (fallbackErr) {
+        toast.error(t("artifact.copyImageFailed", { error: String(fallbackErr) }));
+        return;
+      }
+    }
+    toast.error(t("artifact.copyImageFailed", { error: String(err) }));
+  }
+}
+
 // ---- Image context menu -----------------------------------------------
 
 /** Right-click menu for image artifacts — the webview has no native one. */
@@ -845,33 +993,24 @@ function ImageContextMenu({
   children: React.ReactElement;
 }) {
   const { t } = useTranslation("chat");
-  const copy = () => {
-    copyImageToClipboard(artifactUrl(artifact.path))
-      .then(() => toast.success(t("artifact.imageCopied")))
-      .catch((e) =>
-        toast.error(t("artifact.copyImageFailed", { error: String(e) })),
-      );
-  };
-  const run = (cmd: string) => () =>
-    invoke(cmd, { path: artifact.path }).catch(console.error);
   return (
     <ContextMenu>
       <ContextMenuTrigger asChild>{children}</ContextMenuTrigger>
       <ContextMenuContent className="min-w-44">
-        <ContextMenuItem onSelect={copy}>
+        <ContextMenuItem onSelect={() => void copyArtifactImage(artifact, t)}>
           <Copy />
           {t("artifact.copyImage")}
         </ContextMenuItem>
-        <ContextMenuItem onSelect={run("save_artifact_copy")}>
+        <ContextMenuItem onSelect={() => void saveArtifactCopy(artifact, t)}>
           <Download />
           {t("artifact.saveImage")}
         </ContextMenuItem>
         <ContextMenuSeparator />
-        <ContextMenuItem onSelect={run("open_path")}>
+        <ContextMenuItem onSelect={() => void openArtifactExternal(artifact, t)}>
           <ExternalLink />
           {t("artifact.openExternal")}
         </ContextMenuItem>
-        <ContextMenuItem onSelect={run("reveal_in_finder")}>
+        <ContextMenuItem onSelect={() => void revealArtifactInFinder(artifact, t)}>
           <FolderOpen />
           {t("artifact.revealInFinder")}
         </ContextMenuItem>
@@ -922,15 +1061,13 @@ function buildHtmlSrcDoc(html: string, baseHref: string): string {
 }
 
 function HtmlPreview({
-  path,
-  url,
-  name,
+  artifact,
+  baseHref,
 }: {
-  path: string;
-  url: string;
-  name: string;
+  artifact: ArtifactDetails;
+  baseHref: string;
 }) {
-  const { text, error } = useFileText(path);
+  const { text, error } = useFileText(artifact);
   const { t } = useTranslation("chat");
   if (error)
     return (
@@ -946,8 +1083,8 @@ function HtmlPreview({
     );
   return (
     <iframe
-      srcDoc={buildHtmlSrcDoc(text, url)}
-      title={name}
+      srcDoc={buildHtmlSrcDoc(text, baseHref)}
+      title={artifact.name}
       sandbox="allow-same-origin allow-scripts"
       className="h-full w-full bg-white"
     />
@@ -955,14 +1092,14 @@ function HtmlPreview({
 }
 
 function FullTextLoader({
-  path,
+  artifact,
   render,
 }: {
-  path: string;
+  artifact: ArtifactDetails;
   render: (text: string) => React.ReactNode;
 }) {
   const { t } = useTranslation("chat");
-  const { text, error } = useFileText(path);
+  const { text, error } = useFileText(artifact);
   if (error)
     return (
       <div className="px-6 py-6 text-destructive">{t("artifact.readFailed", { error })}</div>
@@ -974,7 +1111,9 @@ function FullTextLoader({
 
 // ---- Shared text loader -------------------------------------------------
 
-function useFileText(path: string) {
+function useFileText(artifact: ArtifactDetails) {
+  const primary = artifactPreviewPath(artifact);
+  const fallback = artifactFallbackPath(artifact);
   const [text, setText] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
 
@@ -982,13 +1121,13 @@ function useFileText(path: string) {
     let alive = true;
     setText(null);
     setError(null);
-    invoke<string>("read_text_file", { path })
+    readArtifactText(artifact)
       .then((t) => alive && setText(t))
       .catch((e) => alive && setError(String(e)));
     return () => {
       alive = false;
     };
-  }, [path]);
+  }, [primary, fallback]);
 
   return { text, error };
 }

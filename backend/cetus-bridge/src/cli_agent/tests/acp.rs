@@ -625,3 +625,149 @@ async fn live_acp_command_probe() {
         }
     }
 }
+
+/// Native ACP never sends request_permission for these task-tool sessions.
+/// The parent turn only finishes when both child requests reach the HTTP API.
+#[tokio::test]
+async fn opencode_child_permissions_are_scoped_to_the_active_tree() {
+    use std::os::unix::fs::PermissionsExt;
+    let dir = std::env::temp_dir().join(format!("cetus-child-{}", uuid::Uuid::new_v4()));
+    std::fs::create_dir(&dir).unwrap();
+    let script = dir.join("acp.py");
+    std::fs::write(&script, r#"#!/usr/bin/env python3
+import base64, json, os, sys, threading
+from http.server import BaseHTTPRequestHandler, HTTPServer
+from urllib.parse import urlsplit, parse_qs
+parents = {"child": "root", "nested": "child", "unrelated": None}
+pending = {key: key for key in ["root", *parents]}
+answers = {}
+prompt_ids = []
+class Server(BaseHTTPRequestHandler):
+    def send_json(self, data):
+        self.send_response(200)
+        self.end_headers()
+        self.wfile.write(json.dumps(data).encode())
+    def path_only(self):
+        secret = "opencode:" + os.environ["OPENCODE_SERVER_PASSWORD"]
+        assert self.headers["Authorization"] == "Basic " + base64.b64encode(secret.encode()).decode()
+        url = urlsplit(self.path)
+        assert os.path.samefile(parse_qs(url.query)["directory"][0], os.getcwd())
+        return url.path
+    def do_GET(self):
+        path = self.path_only()
+        if path == "/permission":
+            self.send_json([{"id": k, "sessionID": k, "permission": "external_directory",
+                             "patterns": ["/tmp/"+k+"/*"]} for k in list(pending)])
+        else:
+            self.send_json({"parentID": parents[path.split("/")[-1]]})
+    def do_POST(self):
+        key = self.path_only().split("/")[2]
+        assert key in ("child", "nested")
+        answers[key] = json.loads(self.rfile.read(int(self.headers["Content-Length"])))["reply"]
+        pending.pop(key)
+        self.send_json(True)
+        if len(answers) == 2:
+            expected = {"child":"once", "nested":"once" if os.environ["BYPASS"]=="1" else "reject"}
+            assert answers == expected
+            assert len(prompt_ids) == (1 if os.environ["BYPASS"] == "1" else 3)
+            for id in reversed(prompt_ids):
+                respond(id, {"stopReason":"end_turn"})
+def respond(id, result):
+    print(json.dumps({"jsonrpc":"2.0","id":id,"result":result}), flush=True)
+server = HTTPServer(("127.0.0.1", int(sys.argv[sys.argv.index("--port")+1])), Server)
+threading.Thread(target=server.serve_forever, daemon=True).start()
+for raw in sys.stdin:
+    msg = json.loads(raw)
+    if msg["method"] == "initialize":
+        respond(msg["id"], {"protocolVersion":1})
+    elif msg["method"] == "session/new":
+        respond(msg["id"], {"sessionId":"root"})
+    elif msg["method"] == "session/prompt":
+        prompt_ids.append(msg["id"])
+        if len(prompt_ids) > 1:
+            assert msg["params"]["sessionId"] == "root"
+            assert msg["params"]["prompt"][0]["text"] == "status " + str(len(prompt_ids))
+    elif msg["method"] == "session/cancel":
+        sys.exit("steering cancelled the child tasks")
+    else:
+        respond(msg["id"], {})
+"#).unwrap();
+    std::fs::set_permissions(&script, std::fs::Permissions::from_mode(0o755)).unwrap();
+    for bypass in [false, true] {
+        let sink = Arc::new(TestSink(std::sync::Mutex::new(Vec::new())));
+        let session = spawn_acp_session(
+            CliBackend::OpenCode,
+            script.to_str().unwrap(),
+            &dir,
+            None,
+            None,
+            vec![("BYPASS".into(), u8::from(bypass).to_string())],
+            CliRunOpts {
+                bypass_approvals: bypass,
+                ..Default::default()
+            },
+        )
+        .unwrap();
+        let turn = session
+            .start_turn("test".into(), vec![], sink.clone())
+            .unwrap();
+        tokio::time::timeout(Duration::from_secs(10), async {
+            if !bypass {
+                loop {
+                    let cards: Vec<_> = sink
+                        .0
+                        .lock()
+                        .unwrap()
+                        .iter()
+                        .filter(|e| e["type"] == "cli_control_request")
+                        .cloned()
+                        .collect();
+                    if cards.len() == 2 {
+                        for index in 2..=3 {
+                            let prompt = format!("status {index}");
+                            let row =
+                                json!({"role":"user","content":[{"type":"text","text":prompt}]});
+                            assert!(session.try_steer(prompt, vec![], row).unwrap());
+                        }
+                        for card in cards {
+                            let path = &card["input"]["rawInput"]["patterns"][0];
+                            assert!(path == "/tmp/child/*" || path == "/tmp/nested/*");
+                            session
+                                .respond_permission(
+                                    card["requestId"].clone(),
+                                    path == "/tmp/child/*",
+                                )
+                                .unwrap();
+                        }
+                        break;
+                    }
+                    tokio::time::sleep(Duration::from_millis(20)).await;
+                }
+            }
+            let outcome = turn.await.unwrap();
+            assert!(outcome.error.is_none() && !outcome.aborted);
+            if !bypass {
+                let rows: Vec<_> = outcome
+                    .messages
+                    .iter()
+                    .filter(|m| m["role"] == "user")
+                    .map(|m| m["content"][0]["text"].as_str().unwrap())
+                    .collect();
+                assert_eq!(rows, ["status 2", "status 3"]);
+            }
+        })
+        .await
+        .expect("OpenCode parent stayed blocked");
+        assert_eq!(
+            sink.0
+                .lock()
+                .unwrap()
+                .iter()
+                .filter(|e| e["type"] == "cli_control_request")
+                .count(),
+            if bypass { 0 } else { 2 }
+        );
+        session.shutdown();
+    }
+    std::fs::remove_dir_all(dir).unwrap();
+}

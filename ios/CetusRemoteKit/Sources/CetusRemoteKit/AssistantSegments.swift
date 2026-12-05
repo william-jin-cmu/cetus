@@ -165,14 +165,19 @@ extension ChatBlock {
 public struct Artifact: Sendable, Hashable, Identifiable {
     public var kind: String
     public var path: String
+    public var snapshotPath: String?
     public var name: String
     public var caption: String?
     public var sizeBytes: Int
-    public var id: String { path }
+    /// Preferred path on the Mac for reading/previewing: the delivery-time
+    /// snapshot if captured, falling back to the original workspace path.
+    public var readPath: String { snapshotPath ?? path }
+    public var id: String { readPath }
 
     init?(_ d: JSON) {
         guard d["kind"].string == "artifact", let path = d["path"].string else { return nil }
         self.path = path
+        snapshotPath = d["snapshotPath"].string.flatMap { $0.isEmpty ? nil : $0 }
         kind = d["artifactKind"].string ?? "other"
         name = d["name"].string ?? (path as NSString).lastPathComponent
         caption = d["caption"].string.flatMap { $0.isEmpty ? nil : $0 }

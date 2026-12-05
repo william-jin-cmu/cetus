@@ -11,7 +11,7 @@ import {
 import { ArtifactNavProvider, ArtifactView } from "@/components/chat/artifact-view";
 import { useTranslation } from "@/lib/i18n";
 import { useChatStore } from "@/lib/chat-store";
-import { artifactsFromDetails, type ArtifactDetails } from "@/lib/artifact";
+import { artifactKey, artifactsFromDetails, type ArtifactDetails } from "@/lib/artifact";
 
 interface Props {
   /** Conversation whose artifacts to show. Null closes the dialog. */
@@ -78,7 +78,7 @@ export function ArtifactsDialog({ convId, title, open, onOpenChange }: Props) {
             <ArtifactNavProvider convId={convId}>
               <div className="grid grid-cols-2 gap-4 sm:grid-cols-3 lg:grid-cols-4">
                 {artifacts.map((a, i) => (
-                  <ArtifactView key={`${a.path}#${i}`} artifact={a} />
+                  <ArtifactView key={`${artifactKey(a)}#${i}`} artifact={a} />
                 ))}
               </div>
             </ArtifactNavProvider>

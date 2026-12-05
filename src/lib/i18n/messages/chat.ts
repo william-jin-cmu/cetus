@@ -307,6 +307,8 @@ export const chat = {
     "artifact.kind.spreadsheet": "Spreadsheet",
     "artifact.kind.document": "Document",
     "artifact.kind.presentation": "Presentation",
+    "artifact.fileMissing": "File was moved or deleted",
+    "artifact.originalMissing": "Original file was moved or deleted",
 
     // Artifacts panel
     "artifacts.title": "Artifacts",
@@ -589,6 +591,8 @@ export const chat = {
     "artifact.kind.spreadsheet": "表格",
     "artifact.kind.document": "文档",
     "artifact.kind.presentation": "演示文稿",
+    "artifact.fileMissing": "文件已被移动或删除",
+    "artifact.originalMissing": "原文件已被移动或删除",
 
     "artifacts.title": "产物",
     "artifacts.closePanel": "关闭产物面板",
@@ -706,6 +710,8 @@ export const chat = {
     "artifact.kind.spreadsheet": "スプレッドシート",
     "artifact.kind.document": "文書",
     "artifact.kind.presentation": "プレゼンテーション",
+    "artifact.fileMissing": "ファイルは移動または削除されました",
+    "artifact.originalMissing": "元のファイルは移動または削除されました",
 
     "artifacts.title": "成果物",
     "artifacts.closePanel": "成果物パネルを閉じる",
@@ -821,6 +827,8 @@ export const chat = {
     "artifact.kind.spreadsheet": "스프레드시트",
     "artifact.kind.document": "문서",
     "artifact.kind.presentation": "프레젠테이션",
+    "artifact.fileMissing": "파일이 이동되거나 삭제되었습니다",
+    "artifact.originalMissing": "원본 파일이 이동되거나 삭제되었습니다",
 
     "artifacts.title": "산출물",
     "artifacts.closePanel": "산출물 패널 닫기",
@@ -936,6 +944,8 @@ export const chat = {
     "artifact.kind.spreadsheet": "Hoja de cálculo",
     "artifact.kind.document": "Documento",
     "artifact.kind.presentation": "Presentación",
+    "artifact.fileMissing": "El archivo se movió o eliminó",
+    "artifact.originalMissing": "El archivo original se movió o eliminó",
 
     "artifacts.title": "Artefactos",
     "artifacts.closePanel": "Cerrar el panel de artefactos",
@@ -1051,6 +1061,8 @@ export const chat = {
     "artifact.kind.spreadsheet": "Planilha",
     "artifact.kind.document": "Documento",
     "artifact.kind.presentation": "Apresentação",
+    "artifact.fileMissing": "O arquivo foi movido ou excluído",
+    "artifact.originalMissing": "O arquivo original foi movido ou excluído",
 
     "artifacts.title": "Artefatos",
     "artifacts.closePanel": "Fechar painel de artefatos",
@@ -1166,6 +1178,8 @@ export const chat = {
     "artifact.kind.spreadsheet": "Feuille de calcul",
     "artifact.kind.document": "Document",
     "artifact.kind.presentation": "Présentation",
+    "artifact.fileMissing": "Le fichier a été déplacé ou supprimé",
+    "artifact.originalMissing": "Le fichier d'origine a été déplacé ou supprimé",
 
     "artifacts.title": "Artefacts",
     "artifacts.closePanel": "Fermer le panneau des artefacts",
@@ -1281,6 +1295,8 @@ export const chat = {
     "artifact.kind.spreadsheet": "Tabelle",
     "artifact.kind.document": "Dokument",
     "artifact.kind.presentation": "Präsentation",
+    "artifact.fileMissing": "Datei wurde verschoben oder gelöscht",
+    "artifact.originalMissing": "Originaldatei wurde verschoben oder gelöscht",
 
     "artifacts.title": "Artefakte",
     "artifacts.closePanel": "Artefakt-Panel schließen",
@@ -1396,6 +1412,8 @@ export const chat = {
     "artifact.kind.spreadsheet": "Foglio di calcolo",
     "artifact.kind.document": "Documento",
     "artifact.kind.presentation": "Presentazione",
+    "artifact.fileMissing": "Il file è stato spostato o eliminato",
+    "artifact.originalMissing": "Il file originale è stato spostato o eliminato",
 
     "artifacts.title": "Artefatti",
     "artifacts.closePanel": "Chiudi il pannello degli artefatti",
@@ -1511,6 +1529,8 @@ export const chat = {
     "artifact.kind.spreadsheet": "Таблица",
     "artifact.kind.document": "Документ",
     "artifact.kind.presentation": "Презентация",
+    "artifact.fileMissing": "Файл перемещён или удалён",
+    "artifact.originalMissing": "Исходный файл перемещён или удалён",
 
     "artifacts.title": "Артефакты",
     "artifacts.closePanel": "Закрыть панель артефактов",
